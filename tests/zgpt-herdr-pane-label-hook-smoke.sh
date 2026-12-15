@@ -12,7 +12,7 @@ set -euo pipefail
 skill_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 hook_script="$skill_root/hooks/herdr-pane-label.sh"
 # Package layout keeps the installer under install/; the upstream layout nests
-# the skill at <repo>/.claude/skills/zflow-workers and keeps it under scripts/.
+# the skill at <repo>/.claude/skills/zflow and keeps it under scripts/.
 installer="$skill_root/install/install-herdr-pane-label-hook.sh"
 if [[ ! -f "$installer" ]]; then
     repo_root="$(cd "$skill_root/../../.." && pwd)"
@@ -125,7 +125,7 @@ fi
 printf '\n== Installer: temp HOME + --settings override, never the real file ==\n'
 home="$tmp/home"
 mkdir -p "$home/.claude/skills"
-ln -s "$skill_root" "$home/.claude/skills/zflow-workers"
+ln -s "$skill_root" "$home/.claude/skills/zflow"
 settings_override="$tmp/settings-outside.json"   # deliberately outside $home
 printf '%s\n' '{' \
   '  "attribution": {},' \
@@ -139,7 +139,7 @@ printf '%s\n' '{' \
 out="$(HOME="$home" bash "$installer" --settings "$settings_override")"
 assert_contains "$out" 'install: ' 'installer reports it wired the hook'
 
-hook_cmd="bash '$home/.claude/skills/zflow-workers/hooks/herdr-pane-label.sh'"
+hook_cmd="bash '$home/.claude/skills/zflow/hooks/herdr-pane-label.sh'"
 count_session() { jq --arg c "$hook_cmd" '[.hooks.SessionStart[]?.hooks[]? | select(.command == $c)] | length' "$1"; }
 count_stop() { jq --arg c "$hook_cmd" '[.hooks.Stop[]?.hooks[]? | select(.command == $c)] | length' "$1"; }
 assert_eq "$(count_session "$settings_override")" 1 'SessionStart registers exactly one hook entry'

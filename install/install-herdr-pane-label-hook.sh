@@ -6,8 +6,8 @@ set -euo pipefail
 # "human:<repo> · <title>" label on its herdr pane border instead of the
 # generic "claude" agent label.
 #
-# The hook lives at hooks/herdr-pane-label.sh inside the zflow-workers skill,
-# which scripts/install-skill.sh symlinks into ~/.claude/skills/zflow-workers —
+# The hook lives at hooks/herdr-pane-label.sh inside the zflow skill,
+# which install/install-skill-package.sh symlinks into ~/.claude/skills/zflow —
 # so the path written into settings.json is stable and tracks `git pull` with no
 # file copying. Run install-skill.sh first (or `make install-herdr-hook`, which
 # depends on it).
@@ -41,7 +41,7 @@ done
 command -v jq >/dev/null 2>&1 \
     || die "jq is required to merge $settings (brew install jq); nothing was modified"
 
-hook_path="${HOME}/.claude/skills/zflow-workers/hooks/herdr-pane-label.sh"
+hook_path="${HOME}/.claude/skills/zflow/hooks/herdr-pane-label.sh"
 [[ -f "$hook_path" ]] \
     || die "hook not found at $hook_path — run 'scripts/install-skill.sh --claude' first (it symlinks the skill; the hook lives inside it); nothing was modified"
 

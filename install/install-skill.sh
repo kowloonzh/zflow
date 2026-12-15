@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# install-skill.sh — make the zflow-workers skill usable from ANY repo and
+# install-skill.sh — make the zflow skill usable from ANY repo and
 # by multiple agents, by symlinking it into each agent's skills home:
 #   ~/.claude/skills   (Claude Code)
 #   ~/.agents/skills   (Codex and other agents via the shared skills home)
@@ -19,7 +19,7 @@ set -euo pipefail
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-skill_name="zflow-workers"
+skill_name="zflow"
 legacy_skill_name="zflow-gpt""-workers"
 src="$repo_root/.claude/skills/$skill_name"
 
@@ -52,7 +52,7 @@ fi
 # levels below $HOME (~/.claude/skills, ~/.agents/skills), so "../.." reaches
 # $HOME. Fall back to an absolute target only if the repo is not under $HOME.
 if [[ "$src" == "$HOME/"* ]]; then
-    link_target="../../${src#$HOME/}"      # e.g. ../../github/me/zflow/.claude/skills/zflow-workers
+    link_target="../../${src#$HOME/}"      # e.g. ../../github/me/zflow/.claude/skills/zflow
 else
     link_target="$src"
 fi

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # install-skill-package.sh — symlink THIS package (skills/zflow layout) into
-#   ~/.claude/skills/zflow-workers
-#   ~/.agents/skills/zflow-workers
+#   ~/.claude/skills/zflow
+#   ~/.agents/skills/zflow
 #
 #   install/install-skill-package.sh
 #   install/install-skill-package.sh --claude | --codex
@@ -13,7 +13,7 @@ set -euo pipefail
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 pkg_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-skill_name="zflow-workers"
+skill_name="zflow"
 src="$pkg_root"
 
 claude_home="$HOME/.claude/skills"

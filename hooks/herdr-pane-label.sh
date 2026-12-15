@@ -8,8 +8,8 @@
 # destroy the orchestrator's own naming. In the two-role model the only other
 # pane is the human's own session, which this labels human:<repo>.
 #
-# Installed copy: this file lives inside the zflow-workers skill, which
-# scripts/install-skill.sh symlinks to ~/.claude/skills/zflow-workers, so the
+# Installed copy: this file lives inside the zflow skill, which
+# install/install-skill-package.sh symlinks to ~/.claude/skills/zflow, so the
 # path is stable and tracks `git pull`. Wire it into settings.json with
 # scripts/install-herdr-pane-label-hook.sh (registers on SessionStart and Stop,
 # Stop async). Runs on SessionStart (initial label) and Stop (refresh once the

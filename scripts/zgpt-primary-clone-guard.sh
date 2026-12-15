@@ -242,7 +242,7 @@ if [[ -z "$target" ]]; then
 fi
 
 # Resolve the target to its physical path before any verdict: a path addressed
-# through a symlink (e.g. ~/.claude/skills/zflow-workers -> <repo>/.claude/...)
+# through a symlink (e.g. ~/.claude/skills/zflow -> <repo>/.claude/...)
 # must be judged by where it actually lands, not by the symlink's name.
 # resolve_path tolerates a non-existent tail (Write-a-new-file) and resolves
 # symlinks in all existing components across macOS and Linux. If resolution

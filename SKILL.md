@@ -1,6 +1,6 @@
 ---
-name: zflow-workers
-description: Dispatch execution work (writing code, writing tests, running cases, collecting evidence) to visible AI worker agents in herdr panes. Use ONLY when the user explicitly asks for zflow / workers to execute subtasks (e.g. "用 zflow", "派 worker", "$zflow-workers"); never self-invoke because a task looks large, long or parallelisable. Keep design, proposals, review and decisions in the main session.
+name: zflow
+description: Dispatch execution work (writing code, writing tests, running cases, collecting evidence) to visible AI worker agents in herdr panes. Use ONLY when the user explicitly asks for zflow / workers to execute subtasks (e.g. "用 zflow", "派 worker", "$zflow"); never self-invoke because a task looks large, long or parallelisable. Keep design, proposals, review and decisions in the main session.
 ---
 
 # zflow Workers
@@ -146,7 +146,7 @@ If a worker is `blocked` (an approval or question prompt), `herdr agent explain 
 ## Notes
 
 - **CLIs without a readiness glyph need `--ready-pattern`.** Claude (`❯`), codex (`›`), grok (`❯`),
-  pi (bordered editor), and Antigravity (`agy`, `? for shortcuts`) are auto-detected. `opencode` is
+  pi (bordered editor), and Antigravity (`agy`, `? for shortcuts`, or the `(shift+tab to cycle)` mode placeholder from 1.5.30 on) are auto-detected. `opencode` is
   family `generic` and never prints `❯`; launch it with `--ready-pattern "Ask anything"` or the run
   ends in `ready_timeout` (it fails safe — no task is injected).
 - **`--close` is the default posture for one-shot workers.** Omit it only when you intend to keep
@@ -176,7 +176,7 @@ Register it in `~/.claude/settings.json` (point `command` at wherever this skill
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "$HOME/.claude/skills/zflow-workers/scripts/zgpt-primary-clone-guard.sh" }
+          { "type": "command", "command": "$HOME/.claude/skills/zflow/scripts/zgpt-primary-clone-guard.sh" }
         ]
       }
     ]
