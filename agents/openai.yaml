@@ -1,0 +1,6 @@
+interface:
+  display_name: "zflow Workers"
+  short_description: "Manage GPT workers in herdr panes"
+  default_prompt: "Use $zflow-workers to launch and monitor GPT worker panes from the current manager session."
+policy:
+  allow_implicit_invocation: false
