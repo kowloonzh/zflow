@@ -545,7 +545,13 @@ maybe_settle_ready() {
 
 # herdr >=0.7.5 moved top-level `wait output` under `pane wait-output`.
 ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_timeout_ms")
-if [[ -n "$ready_pattern" ]]; then
+if [[ "$(zgpt_cli_family "$command_cmd" "$family_override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
+    # agy 1.5.30+ dropped the "? for shortcuts" footer; its idle input box shows
+    # "(shift+tab to cycle)" instead. Wait for either, then let
+    # zgpt_cli_agy_visible_output_ready settle it (a literal --match on the old
+    # footer would block for the whole ready timeout and skip the poll loop).
+    ready_wait_args+=(--regex '\? for shortcuts|\(shift\+tab to cycle\)')
+elif [[ -n "$ready_pattern" ]]; then
     ready_wait_args+=(--match "$ready_pattern")
 else
     ready_wait_args+=(--regex "$ready_regex")
@@ -581,6 +587,9 @@ while [[ "$ready" != true ]]; do
     fi
 done
 
+if [[ "$ready" != true ]] && maybe_settle_ready "$(read_ready_screen)"; then
+    ready=true   # one last look: the blocking wait above can use up the whole deadline
+fi
 if [[ "$ready" != true ]]; then
     printf 'zgpt-run-worker: %s not ready after %ss\n' "$name" "$ready_timeout" >&2
     emit_and_exit ready_timeout
