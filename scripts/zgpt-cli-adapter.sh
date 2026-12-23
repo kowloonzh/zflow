@@ -127,9 +127,27 @@ EOF
 # agy 1.5.30+ dropped that footer: the empty prompt box instead shows a mode
 # placeholder ("> Auto mode: ... (shift+tab to cycle)"), which disappears
 # while a turn is generating.
+# agy 1.6.x shows neither: the idle prompt box is a bare ">" between two rule
+# lines, so accept that exact shape as well.
+zgpt_cli_agy_empty_composer_visible() {
+    local screen="${1:-}" line prev2="" prev=""
+    local rule='^[[:space:]]*(─){10,}[[:space:]]*$' prompt='^[[:space:]]*>[[:space:]]*$'
+    while IFS= read -r line; do
+        if [[ "$line" =~ $rule && "$prev" =~ $prompt && "$prev2" =~ $rule ]]; then
+            return 0
+        fi
+        prev2="$prev"
+        prev="$line"
+    done <<EOF_SCREEN
+$screen
+EOF_SCREEN
+    return 1
+}
+
 zgpt_cli_agy_visible_output_ready() {
     local screen="${1:-}"
-    [[ "$screen" == *"? for shortcuts"* || "$screen" == *"(shift+tab to cycle)"* ]] || return 1
+    [[ "$screen" == *"? for shortcuts"* || "$screen" == *"(shift+tab to cycle)"* ]] \
+        || zgpt_cli_agy_empty_composer_visible "$screen" || return 1
     [[ "$screen" == *"Generating..."* ]] && return 1
     [[ "$screen" == *"esc to cancel"* ]] && return 1
     [[ "$screen" == *"Do you trust the contents of this project?"* ]] && return 1

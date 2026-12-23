@@ -122,6 +122,10 @@ assert_fail 'agy question prompt is not ready' agy_ready $'Choose one:\n↑/↓ 
 assert_ok 'agy 1.5.30 idle prompt with mode placeholder is ready' agy_ready $'────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────\nuser@host:dir Gemini 4 Neon (High) ctx 0%'
 assert_ok 'agy 1.5.30 idle prompt under the dismissable banner is ready' agy_ready $' ┃ Auto is now the default agent mode\n ┃ esc to dismiss\n────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────'
 assert_fail 'agy 1.5.30 generating turn is not ready' agy_ready $'⣾  Generating...\n────────────────────\n> \n────────────────────\nuser@host:dir Gemini 4 Neon (High)'
+assert_ok 'agy 1.6 bare prompt box under the dismissable banner is ready' agy_ready $' ┃ Introducing a model\n ┃ esc to dismiss\n────────────────────\n>\n────────────────────\n/tmp/x (main) | Gemini Neon (High) | ctx: 0%'
+assert_fail 'agy 1.6 prompt box with typed text is not ready' agy_ready $'────────────────────\n> some text\n────────────────────\n/tmp/x (main)'
+assert_fail 'agy 1.6 bare > outside a prompt box is not ready' agy_ready $'quoted\n>\ntext'
+assert_fail 'agy 1.6 bare prompt box while signing in is not ready' agy_ready $'You are currently not signed in.\n────────────────────\n>\n────────────────────'
 
 printf '\n== Exit prompt and print style per family ==\n'
 assert_eq "$(zgpt_cli_exit_prompt claude)" '/exit' 'claude exit prompt is /exit'

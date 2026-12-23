@@ -60,6 +60,11 @@ One environment variable, set once per machine:
 the launcher resolves the command by name, so the value must be a single executable, not a
 command line.
 
+`examples/workers/` has optional reference wrappers, `claude-worker` and `agy-worker`; nothing
+requires or installs them. They skip tool-permission prompts and pre-trust the working directory,
+so use them only in repositories you trust. To use one, copy it onto `PATH` and adapt it, or pass
+its absolute path to `--command`.
+
 ## Manager loop
 
 This loop is for **execution** work only. A unit that is reasoning — design, a proposal, a decision,
@@ -146,9 +151,18 @@ If a worker is `blocked` (an approval or question prompt), `herdr agent explain 
 ## Notes
 
 - **CLIs without a readiness glyph need `--ready-pattern`.** Claude (`❯`), codex (`›`), grok (`❯`),
-  pi (bordered editor), and Antigravity (`agy`, `? for shortcuts`, or the `(shift+tab to cycle)` mode placeholder from 1.5.30 on) are auto-detected. `opencode` is
+  pi (bordered editor), and Antigravity (`agy`, `? for shortcuts`, the `(shift+tab to cycle)` mode placeholder from 1.5.30, or the bare `>` prompt box from 1.6) are auto-detected. `opencode` is
   family `generic` and never prints `❯`; launch it with `--ready-pattern "Ask anything"` or the run
   ends in `ready_timeout` (it fails safe — no task is injected).
+- **`agy` (Antigravity CLI) needs its workspace trusted once.** The CLI draws the project-trust
+  dialog before the first turn, and it has no flag that pre-trusts a directory; the launcher
+  auto-adds `--dangerously-skip-permissions` only when the caller did not. A freshly created
+  worktree is therefore untrusted: start the same command once by hand, choose "Yes, I trust this
+  folder", and the folder is recorded in `~/.gemini/antigravity-cli/settings.json` for later
+  workers. Until then the run ends in `ready_timeout` rather than injecting into the dialog.
+  Trust is not inherited from a parent directory. To avoid the manual step, use a
+  wrapper that adds its cwd to `trustedWorkspaces` in that file before starting `agy`; see
+  `examples/workers/agy-worker`.
 - **`--close` is the default posture for one-shot workers.** Omit it only when you intend to keep
   steering the same pane.
 - **Depth guard.** A worker inherits `ZFLOW_WORKER_DEPTH`; `zgpt-run-worker.sh` refuses to start
@@ -195,5 +209,6 @@ Register it in `~/.claude/settings.json` (point `command` at wherever this skill
 | `scripts/zgpt-fanout.sh` | bounded parallel dispatch |
 | `scripts/zgpt-common.sh`, `scripts/zgpt-cli-adapter.sh` | shared helpers / CLI-family capabilities |
 | `scripts/zgpt-primary-clone-guard.sh` | optional PreToolUse hook: block edits to a primary clone |
+| `examples/workers/` | optional reference worker wrappers (`claude-worker`, `agy-worker`) |
 | `hooks/herdr-pane-label.sh` | labels the human session's pane `human:<repo> · <title>` |
 | `tests/` | offline smoke suites (`bash tests/run-all.sh`) |

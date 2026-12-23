@@ -18,6 +18,7 @@ context.
 |---|---|
 | `SKILL.md` | Skill contract: the two roles, the manager loop, worker entry point |
 | `scripts/` | `zgpt-*.sh` worker launcher / pane / worktree / fan-out helpers |
+| `examples/workers/` | Optional reference worker wrappers (`claude-worker`, `agy-worker`); copy and adapt |
 | `hooks/` | herdr pane-label SessionStart/Stop hook |
 | `agents/` | Agent metadata (`openai.yaml`) |
 | `tests/` | Offline smoke suites |

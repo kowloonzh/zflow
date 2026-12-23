@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# agy-worker — example zflow worker wrapper (optional; copy and adapt): Antigravity CLI with permission checks bypassed.
+# Model and effort follow ~/.gemini/antigravity-cli/settings.json unless
+# overridden via extra args (e.g. --model, --effort, -p).
+#
+# agy shows a project-trust dialog in every new directory, has no flag to skip
+# it, and does not inherit trust from a parent directory. Pre-trust the current
+# directory so a fresh worktree does not block the worker, and drop entries for
+# zflow worktrees that no longer exist. Only use this in repositories you trust.
+#
+# Best effort: on any failure it warns and still starts agy.
+python3 -I - <<'PY' || echo "agy-worker: could not pre-trust $PWD" >&2
+import fcntl, json, os, tempfile
+
+cfg = os.path.realpath(os.path.expanduser("~/.gemini/antigravity-cli/settings.json"))
+target = os.getcwd()
+state = (os.environ.get("ZFLOW_STATE_ROOT") or "/tmp/zflow").rstrip("/")
+roots = tuple({state + "/", os.path.realpath(state) + "/"})
+
+os.makedirs(os.path.dirname(cfg), exist_ok=True)
+with open(cfg + ".agy-worker.lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    data, mode = {}, 0o600
+    if os.path.exists(cfg):
+        mode = os.stat(cfg).st_mode & 0o777
+        with open(cfg, encoding="utf-8") as fh:
+            data = json.load(fh)
+    old = data.get("trustedWorkspaces") or []
+    new = [p for p in old if not (p.startswith(roots) and not os.path.isdir(p))]
+    if target not in new:
+        new.append(target)
+    if new != old:
+        data["trustedWorkspaces"] = new
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg), prefix=".agy-worker-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+            os.chmod(tmp, mode)
+            os.replace(tmp, cfg)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+PY
+
+exec agy --dangerously-skip-permissions "$@"

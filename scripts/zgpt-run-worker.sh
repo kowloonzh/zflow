@@ -547,10 +547,10 @@ maybe_settle_ready() {
 ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_timeout_ms")
 if [[ "$(zgpt_cli_family "$command_cmd" "$family_override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
     # agy 1.5.30+ dropped the "? for shortcuts" footer; its idle input box shows
-    # "(shift+tab to cycle)" instead. Wait for either, then let
+    # "(shift+tab to cycle)" instead, and 1.6.x just a bare ">". Wait for any, then let
     # zgpt_cli_agy_visible_output_ready settle it (a literal --match on the old
     # footer would block for the whole ready timeout and skip the poll loop).
-    ready_wait_args+=(--regex '\? for shortcuts|\(shift\+tab to cycle\)')
+    ready_wait_args+=(--regex '(?m)\? for shortcuts|\(shift\+tab to cycle\)|^\s*>\s*$')
 elif [[ -n "$ready_pattern" ]]; then
     ready_wait_args+=(--match "$ready_pattern")
 else
