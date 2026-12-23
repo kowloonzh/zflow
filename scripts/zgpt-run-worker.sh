@@ -75,9 +75,12 @@ Options:
                             so on a claude.ai subscription login it produces a worker that
                             looks ready and then answers "Not logged in · Please run /login".
                             NOTE: codex has no --bare flag, so codex-family workers never get it.
-  --effort <level>          Worker effort level. Default: high (env ZFLOW_WORKER_EFFORT).
-                            Claude-family, Grok-family, and Antigravity (agy) workers get
-                            --effort <level> automatically. Allowed: low|medium|high|xhigh|max.
+  --effort <level>          Worker effort level. Default: unset (env ZFLOW_WORKER_EFFORT), so
+                            the worker CLI uses its own configured/default effort. When set,
+                            it is translated per CLI: --effort (claude, grok, agy, dsh),
+                            -c model_reasoning_effort (codex), --thinking (pi). For other
+                            CLIs the env is skipped with a warning, while an explicit
+                            --effort is passed as is. Typical: low|medium|high|xhigh|max.
   --no-effort-flag          Do not inject effort CLI flags at all; rely on the worker CLI's
                             own default/inherited effort.
   --token <token>           Completion marker token. Default: derived from --name.
@@ -168,7 +171,7 @@ direction="right"
 worker_args=()
 family_override="${ZGPT_CLI_FAMILY:-}"
 bare=auto
-effort="${ZFLOW_WORKER_EFFORT:-high}"
+effort="${ZFLOW_WORKER_EFFORT:-}"
 effort_explicit=false
 effort_flag=auto
 selected_effort=""
@@ -353,15 +356,23 @@ case "$bare" in
     auto) zgpt_cli_startup_bare "$command_cmd" "$family_override" && add_bare=true;;
 esac
 
-# Resolve effort flags. Default is high (or ZFLOW_WORKER_EFFORT / --effort), and
-# auto injection applies to Claude-family, Grok-family, and Antigravity (agy) CLIs.
+# Resolve effort flags. Without --effort or ZFLOW_WORKER_EFFORT nothing is injected and
+# the worker CLI keeps its own default. Otherwise the level is translated to the
+# option each CLI understands (zgpt_cli_effort_style).
 add_effort=false
 selected_effort="$effort"
-effort_style="claude"
+effort_style="$(zgpt_cli_effort_style "$command_cmd" "$family_override")" || effort_style=""
 case "$effort_flag" in
     on) add_effort=true;;
     off) add_effort=false;;
-    auto) zgpt_cli_startup_effort "$command_cmd" "$family_override" && add_effort=true;;
+    auto)
+        if [[ -n "$effort" && -n "$effort_style" ]]; then
+            add_effort=true
+        elif [[ -n "$effort" ]]; then
+            printf 'warning: ZFLOW_WORKER_EFFORT=%s ignored: no known effort option for %s\n' \
+                "$effort" "$command_cmd" >&2
+        fi
+        ;;
 esac
 
 # Auto-pick the ready glyph by CLI family if the caller did not set --ready-pattern.
@@ -394,9 +405,12 @@ if zgpt_cli_startup_disable_apps "$command_cmd" "$family_override"; then
 fi
 if [[ "$add_effort" == true ]]; then
     case "$effort_style" in
-        claude)
+        codex)
+            launch_args+=(--command-arg -c --command-arg "model_reasoning_effort=$selected_effort") ;;
+        pi)
+            launch_args+=(--command-arg --thinking --command-arg "$selected_effort") ;;
+        *)
             launch_args+=(--command-arg --effort --command-arg "$selected_effort") ;;
-        *) ;;
     esac
 fi
 for a in ${worker_args[@]+"${worker_args[@]}"}; do

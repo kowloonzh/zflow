@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # claude-worker — example zflow worker wrapper (optional; copy and adapt): Claude Code with permission checks bypassed.
-# Extra args (e.g. the launcher-injected --effort high) pass through.
+# Extra args (e.g. --effort <level> passed by the launcher) pass through.
 #
 # Interactive Claude Code shows a workspace-trust dialog in every new directory
 # and has no flag to skip it (--dangerously-skip-permissions only covers tool

@@ -169,12 +169,14 @@ assert_fail 'pi does not disable apps' zgpt_cli_startup_disable_apps pi
 assert_fail 'grok does not disable apps' zgpt_cli_startup_disable_apps grok
 assert_fail 'agy does not disable apps' zgpt_cli_startup_disable_apps agy
 
-assert_ok 'claude auto-injects effort' zgpt_cli_startup_effort claude
-assert_ok 'grok auto-injects effort' zgpt_cli_startup_effort grok
-assert_ok 'agy auto-injects effort' zgpt_cli_startup_effort agy
-assert_fail 'codex does not auto-inject effort' zgpt_cli_startup_effort codex
-assert_fail 'pi does not auto-inject effort' zgpt_cli_startup_effort pi
-assert_fail 'generic does not auto-inject effort' zgpt_cli_startup_effort bash
+assert_ok 'claude effort style is flag' test "$(zgpt_cli_effort_style claude)" = flag
+assert_ok 'grok effort style is flag' test "$(zgpt_cli_effort_style grok)" = flag
+assert_ok 'agy effort style is flag' test "$(zgpt_cli_effort_style agy)" = flag
+assert_ok 'dsh-worker effort style is flag' test "$(zgpt_cli_effort_style dsh-worker)" = flag
+assert_ok 'codex effort style is codex' test "$(zgpt_cli_effort_style codex)" = codex
+assert_ok 'pi effort style is pi' test "$(zgpt_cli_effort_style pi)" = pi
+assert_fail 'generic has no effort style' zgpt_cli_effort_style bash
+assert_fail 'opencode has no effort style' zgpt_cli_effort_style opencode-worker
 
 printf '\n== Summary ==\n'
 printf '%d passed, %d failed\n' "$passed" "$failed"

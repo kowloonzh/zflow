@@ -116,7 +116,7 @@ Key options:
 | `--ready-pattern <str>` | readiness glyph; required for CLIs with no auto glyph (see Notes) |
 | `--timeout` / `--max-timeout` | inactivity window (default 900s) / absolute ceiling (default 21600s). `--max-timeout 0` removes the cap |
 | `--command-arg <arg>` | extra arg for the worker CLI (repeatable) |
-| `--effort <level>` | effort level for Claude/Grok/Antigravity (`agy`) workers (default `high`) |
+| `--effort <level>` | worker effort level, translated to the option of claude/grok/agy/dsh/codex/pi (default: unset, the worker CLI uses its own setting; env `ZFLOW_WORKER_EFFORT`) |
 | `--allow-nested` | bypass the worker-depth guard (deliberate nested fan-out only) |
 
 Completion is signalled by a `WORKER_DONE:<token>` marker the runner watches for in the pane

@@ -197,10 +197,21 @@ zgpt_cli_startup_bare() {
     [[ -n "${ANTHROPIC_API_KEY:-}" ]]
 }
 
-zgpt_cli_startup_effort() {
+# Print how a CLI takes an effort level: "flag" (--effort X), "codex"
+# (-c model_reasoning_effort=X) or "pi" (--thinking X). Returns 1 when the CLI
+# has no known effort option.
+zgpt_cli_effort_style() {
     case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
-        claude|grok|agy) return 0 ;;
-        *) return 1 ;;
+        claude|grok|agy) printf 'flag\n' ;;
+        codex) printf 'codex\n' ;;
+        pi) printf 'pi\n' ;;
+        *)
+            # dsh is generic for readiness purposes but does accept --effort.
+            case "$(zgpt_cli_basename "${1:-}")" in
+                dsh|dsh-*) printf 'flag\n' ;;
+                *) return 1 ;;
+            esac
+            ;;
     esac
 }
 
