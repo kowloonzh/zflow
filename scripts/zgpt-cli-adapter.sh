@@ -11,7 +11,7 @@ zgpt_cli_family() {
     local cmd="${1:-}" override="${2:-${ZGPT_CLI_FAMILY:-}}" base
     if [[ -n "$override" ]]; then
         case "$override" in
-            claude|codex|pi|grok|agy|generic) printf '%s\n' "$override"; return 0 ;;
+            claude|codex|pi|grok|agy|dsh|generic) printf '%s\n' "$override"; return 0 ;;
             antigravity|antigravity-cli) printf 'agy\n'; return 0 ;;
             *) printf 'generic\n'; return 0 ;;
         esac
@@ -31,6 +31,9 @@ zgpt_cli_family() {
         # Google Antigravity CLI (agy) and its wrappers.
         agy|agy-*|startagy|startagy-*|antigravity|antigravity-cli)
             printf 'agy\n' ;;
+        # DeepSeek Harness TUI (dsh) and its wrappers (after startds/startdsf above).
+        dsh|dsh-*|startdsh|startdsh-*|ndsh)
+            printf 'dsh\n' ;;
         *)
             printf 'generic\n' ;;
     esac
@@ -45,6 +48,9 @@ zgpt_cli_ready_pattern() {
         grok) printf '❯\n' ;;
         # Antigravity CLI shows "? for shortcuts" in its idle footer.
         agy) printf '? for shortcuts\n' ;;
+        # DeepSeek Harness TUI draws a bordered ❯ composer (preferring Herdr agent
+        # status idle/done via zgpt_cli_ready_via_herdr_agent when available).
+        dsh) printf '❯\n' ;;
         *) printf '❯\n' ;;
     esac
 }
@@ -158,6 +164,44 @@ zgpt_cli_agy_visible_output_ready() {
     return 0
 }
 
+# DeepSeek Harness TUI (dsh) draws its bordered ❯ composer immediately while
+# still booting the Host / creating the Session ("Starting session..."), and
+# uses ❯ for highlighted overlay items as well. Reject startup notices, active
+# turns, and interactive overlays when checking visible screen text.
+zgpt_cli_dsh_visible_output_ready() {
+    local screen="${1:-}"
+    [[ "$screen" == *"❯"* ]] || return 1
+    [[ "$screen" == *"Starting session..."* ]] && return 1
+    [[ "$screen" == *"esc to interrupt"* ]] && return 1
+    [[ "$screen" == *"Esc to cancel"* ]] && return 1
+    [[ "$screen" == *"Press Ctrl+C again to exit"* ]] && return 1
+    return 0
+}
+
+# Return 0 when the CLI self-reports its lifecycle to Herdr via
+# `herdr pane report-agent` and readiness should wait for Herdr agent_status
+# idle/done rather than scraping the terminal screen (mirrors ndsh: dsh draws
+# its composer before the Session exists, and only reports idle once ready).
+zgpt_cli_ready_via_herdr_agent() {
+    case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
+        dsh) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Print how a CLI receives interactive prompt injection:
+#   bracketed-paste -> bypass `herdr agent prompt` (Herdr 0.9.0 returns
+#                      agent_not_ready for manually reported dsh agents) and
+#                      send the prompt wrapped in bracketed paste sequences
+#                      (\x1b[200~...\x1b[201~) followed by Enter.
+#   default         -> prefer `herdr agent prompt` with plain pane fallback.
+zgpt_cli_inject_style() {
+    case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
+        dsh) printf 'bracketed-paste\n' ;;
+        *) printf 'default\n' ;;
+    esac
+}
+
 zgpt_cli_visible_output_ready() {
     local cmd="${1:-}" override="${2:-}" screen="${3:-}" ready_pattern="${4:-}" ready_regex="${5:-}"
     if zgpt_cli_visible_output_blocked "$cmd" "$override" "$screen"; then
@@ -168,6 +212,8 @@ zgpt_cli_visible_output_ready() {
             zgpt_cli_codex_visible_output_ready "$screen"
         elif [[ "$(zgpt_cli_family "$cmd" "$override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
             zgpt_cli_agy_visible_output_ready "$screen"
+        elif [[ "$(zgpt_cli_family "$cmd" "$override")" == dsh && "$ready_pattern" == "❯" ]]; then
+            zgpt_cli_dsh_visible_output_ready "$screen"
         else
             printf '%s\n' "$screen" | grep -qF "$ready_pattern"
         fi
@@ -202,16 +248,10 @@ zgpt_cli_startup_bare() {
 # has no known effort option.
 zgpt_cli_effort_style() {
     case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
-        claude|grok|agy) printf 'flag\n' ;;
+        claude|grok|agy|dsh) printf 'flag\n' ;;
         codex) printf 'codex\n' ;;
         pi) printf 'pi\n' ;;
-        *)
-            # dsh is generic for readiness purposes but does accept --effort.
-            case "$(zgpt_cli_basename "${1:-}")" in
-                dsh|dsh-*) printf 'flag\n' ;;
-                *) return 1 ;;
-            esac
-            ;;
+        *) return 1 ;;
     esac
 }
 
@@ -283,7 +323,7 @@ zgpt_cli_startup_approve() {
 
 zgpt_cli_requires_visible_editor() {
     case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
-        claude|codex|pi|grok|agy) return 0 ;;
+        claude|codex|pi|grok|agy|dsh) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -297,13 +337,15 @@ zgpt_cli_print_style() {
         grok) printf 'claude\n' ;;
         # Antigravity CLI print mode uses -p / --print (Claude-compatible form).
         agy) printf 'claude\n' ;;
+        # DeepSeek Harness TUI one-shot mode uses -p / --prompt (Claude-compatible form).
+        dsh) printf 'claude\n' ;;
         *) printf 'generic\n' ;;
     esac
 }
 
 zgpt_cli_exit_prompt() {
     case "$(zgpt_cli_family "${1:-}" "${2:-}")" in
-        claude|codex|pi|grok|agy) printf '/exit\n' ;;
+        claude|codex|pi|grok|agy|dsh) printf '/exit\n' ;;
         *) printf 'exit\n' ;;
     esac
 }

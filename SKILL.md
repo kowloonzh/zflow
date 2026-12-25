@@ -53,17 +53,19 @@ One environment variable, set once per machine:
 
 | Env | Role | Default when unset |
 |---|---|---|
-| `ZFLOW_WORKER_CMD` | the worker CLI | legacy `GPT_WORKER_CMD`, then `claude` |
+| `ZFLOW_WORKER_CMD` | the worker CLI | `claude` |
 
 `--command <cmd>` overrides it for a single launch. Hosts that want a wrapper with baked-in flags
 (e.g. `claude --dangerously-skip-permissions`) point `ZFLOW_WORKER_CMD` at the wrapper script —
 the launcher resolves the command by name, so the value must be a single executable, not a
 command line.
 
-`examples/workers/` has optional reference wrappers, `claude-worker` and `agy-worker`; nothing
-requires or installs them. They skip tool-permission prompts and pre-trust the working directory,
-so use them only in repositories you trust. To use one, copy it onto `PATH` and adapt it, or pass
-its absolute path to `--command`.
+`examples/workers/` has optional reference wrappers, `claude-worker`, `agy-worker`, and
+`dsh-worker`; nothing requires or installs them. `claude-worker` and `agy-worker` skip
+tool-permission prompts and pre-trust the working directory, so use them only in repositories you
+trust; `dsh-worker` mirrors `ndsh` by attaching to a resident `dsh-host` when available (falling
+back to `dsh tui`). To use one, copy it onto `PATH` and adapt it, or pass its absolute path to
+`--command`.
 
 ## Manager loop
 
@@ -151,9 +153,12 @@ If a worker is `blocked` (an approval or question prompt), `herdr agent explain 
 ## Notes
 
 - **CLIs without a readiness glyph need `--ready-pattern`.** Claude (`❯`), codex (`›`), grok (`❯`),
-  pi (bordered editor), and Antigravity (`agy`, `? for shortcuts`, the `(shift+tab to cycle)` mode placeholder from 1.5.30, or the bare `>` prompt box from 1.6) are auto-detected. `opencode` is
-  family `generic` and never prints `❯`; launch it with `--ready-pattern "Ask anything"` or the run
-  ends in `ready_timeout` (it fails safe — no task is injected).
+  pi (bordered editor), Antigravity (`agy`, `? for shortcuts`, the `(shift+tab to cycle)` mode
+  placeholder from 1.5.30, or the bare `>` prompt box from 1.6), and DeepSeek Harness (`dsh`,
+  detected via Herdr's self-reported `agent_status` `idle`/`done`, and injected via bracketed paste
+  into the pane to match `ndsh`) are auto-detected. `opencode` is family `generic` and never prints
+  `❯`; launch it with `--ready-pattern "Ask anything"` or the run ends in `ready_timeout` (it fails
+  safe — no task is injected).
 - **`agy` (Antigravity CLI) needs its workspace trusted once.** The CLI draws the project-trust
   dialog before the first turn, and it has no flag that pre-trusts a directory; the launcher
   auto-adds `--dangerously-skip-permissions` only when the caller did not. A freshly created
@@ -209,6 +214,6 @@ Register it in `~/.claude/settings.json` (point `command` at wherever this skill
 | `scripts/zgpt-fanout.sh` | bounded parallel dispatch |
 | `scripts/zgpt-common.sh`, `scripts/zgpt-cli-adapter.sh` | shared helpers / CLI-family capabilities |
 | `scripts/zgpt-primary-clone-guard.sh` | optional PreToolUse hook: block edits to a primary clone |
-| `examples/workers/` | optional reference worker wrappers (`claude-worker`, `agy-worker`) |
+| `examples/workers/` | optional reference worker wrappers (`claude-worker`, `agy-worker`, `dsh-worker`) |
 | `hooks/herdr-pane-label.sh` | labels the human session's pane `human:<repo> · <title>` |
 | `tests/` | offline smoke suites (`bash tests/run-all.sh`) |

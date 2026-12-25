@@ -42,10 +42,10 @@ Options:
   --ready-pattern <str>     Literal readiness text; higher precedence than --ready-regex.
   --ready-regex <regex>     Regex readiness expression. Pi defaults to its bordered editor.
   --log <path>              Log path for launcher metadata and print-mode output
-  --command <cmd>           Worker command. Always wins. Defaults (in order) to
-                            ZFLOW_WORKER_CMD, then legacy GPT_WORKER_CMD, then claude.
+  --command <cmd>           Worker command. Always wins. Defaults to
+                            ZFLOW_WORKER_CMD, then claude.
   --command-arg <arg>       Extra argument passed to the worker command. Repeatable
-  --family <family>          Override CLI family: claude|codex|pi|grok|agy|generic
+  --family <family>          Override CLI family: claude|codex|pi|grok|agy|dsh|generic
   --close-on-exit           Close interactive pane when worker exits
   -h, --help                Show this help
 
@@ -107,8 +107,9 @@ prompt=""
 prompt_file=""
 ready_pattern=""
 ready_regex=""
+ready_explicit=false
 log_path=""
-worker_cmd="${ZFLOW_WORKER_CMD:-${GPT_WORKER_CMD:-claude}}"
+worker_cmd="${ZFLOW_WORKER_CMD:-claude}"
 worker_args=()
 family_override="${ZGPT_CLI_FAMILY:-}"
 close_on_exit=false
@@ -195,10 +196,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         --ready-pattern)
             ready_pattern="${2:?missing value for --ready-pattern}"
+            ready_explicit=true
             shift 2
             ;;
         --ready-regex)
             ready_regex="${2:?missing value for --ready-regex}"
+            ready_explicit=true
             shift 2
             ;;
         --log)
@@ -235,7 +238,7 @@ done
 zgpt_herdr_require
 zgpt_herdr_resolve_session
 
-[[ -n "$worker_cmd" ]] || die "no worker command: pass --command <cmd> or set ZFLOW_WORKER_CMD (legacy GPT_WORKER_CMD is also honored)"
+[[ -n "$worker_cmd" ]] || die "no worker command: pass --command <cmd> or set ZFLOW_WORKER_CMD"
 command -v "$worker_cmd" >/dev/null || die "worker command not found: $worker_cmd"
 [[ -d "$cwd" ]] || die "cwd does not exist: $cwd"
 positive_integer "$ready_timeout" || die "--ready-timeout must be a positive integer"
@@ -707,67 +710,84 @@ if [[ -n "$prompt" ]]; then
     }
     if [[ "$mode" == interactive ]] && zgpt_cli_requires_visible_editor "$worker_cmd" "$family_override"; then
         ready=false
-        if [[ -z "$ready_pattern" && -z "$ready_regex" ]]; then
-            ready_regex="$(zgpt_cli_ready_regex "$worker_cmd" "$family_override")"
-            if [[ -z "$ready_regex" ]]; then
-                ready_pattern="$(zgpt_cli_ready_pattern "$worker_cmd" "$family_override")"
-            fi
-        fi
         ready_deadline=$(( $(date +%s) + ready_timeout ))
-        ready_ms=$(( ready_timeout * 1000 ))
-        ready_settle_secs="$(zgpt_cli_ready_settle_secs "$worker_cmd" "$family_override")"
-        positive_integer "$ready_settle_secs" || ready_settle_secs=0
-        read_ready_screen() {
-            local screen=""
-            if ! screen="$(hd pane read "$pane_id" --source visible 2>/dev/null)"; then
-                rebind_worker_pane || true
-                screen="$(hd pane read "$pane_id" --source visible 2>/dev/null || true)"
-            fi
-            printf '%s\n' "$screen"
-        }
-        maybe_settle_ready() {
-            local screen="${1:-}" now remaining_secs settle_secs
-            zgpt_cli_visible_output_ready "$worker_cmd" "$family_override" "$screen" "$ready_pattern" "$ready_regex" || return 1
-            settle_secs="$ready_settle_secs"
-            if (( settle_secs > 0 )); then
+        if [[ "$ready_explicit" != true ]] && zgpt_cli_ready_via_herdr_agent "$worker_cmd" "$family_override"; then
+            while [[ "$ready" != true ]]; do
+                agent_status="$(zgpt_herdr_agent_status "$pane_id" || true)"
+                if [[ -z "$agent_status" ]]; then
+                    rebind_worker_pane || true
+                    agent_status="$(zgpt_herdr_agent_status "$pane_id" || true)"
+                fi
+                if [[ "$agent_status" == "idle" || "$agent_status" == "done" ]]; then
+                    ready=true
+                    break
+                fi
                 now="$(date +%s)"
-                (( now < ready_deadline )) || return 1
-                remaining_secs=$(( ready_deadline - now ))
-                if (( settle_secs > remaining_secs )); then
-                    settle_secs="$remaining_secs"
-                fi
-                if (( settle_secs > 0 )); then
-                    sleep "$settle_secs"
-                fi
-                screen="$(read_ready_screen)"
-                zgpt_cli_visible_output_ready "$worker_cmd" "$family_override" "$screen" "$ready_pattern" "$ready_regex" || return 1
-            fi
-            return 0
-        }
-        # herdr >=0.7.5 moved top-level `wait output` under `pane wait-output`
-        # ("unknown command: wait" otherwise). The manual poll loop below
-        # still worked as a fallback, but this fast-path silently no-opped.
-        ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_ms")
-        if [[ -n "$ready_pattern" ]]; then
-            ready_wait_args+=(--match "$ready_pattern")
+                if (( now >= ready_deadline )); then break; fi
+                sleep 1
+            done
         else
-            ready_wait_args+=(--regex "$ready_regex")
-        fi
-        if hd "${ready_wait_args[@]}" >/dev/null 2>&1; then
-            if maybe_settle_ready "$(read_ready_screen)"; then
-                ready=true
+            if [[ -z "$ready_pattern" && -z "$ready_regex" ]]; then
+                ready_regex="$(zgpt_cli_ready_regex "$worker_cmd" "$family_override")"
+                if [[ -z "$ready_regex" ]]; then
+                    ready_pattern="$(zgpt_cli_ready_pattern "$worker_cmd" "$family_override")"
+                fi
             fi
-        fi
-        while [[ "$ready" != true ]]; do
-            now="$(date +%s)"
-            if (( now >= ready_deadline )); then break; fi
-            screen="$(read_ready_screen)"
-            if maybe_settle_ready "$screen"; then
-                ready=true
-                break
+            ready_ms=$(( ready_timeout * 1000 ))
+            ready_settle_secs="$(zgpt_cli_ready_settle_secs "$worker_cmd" "$family_override")"
+            positive_integer "$ready_settle_secs" || ready_settle_secs=0
+            read_ready_screen() {
+                local screen=""
+                if ! screen="$(hd pane read "$pane_id" --source visible 2>/dev/null)"; then
+                    rebind_worker_pane || true
+                    screen="$(hd pane read "$pane_id" --source visible 2>/dev/null || true)"
+                fi
+                printf '%s\n' "$screen"
+            }
+            maybe_settle_ready() {
+                local screen="${1:-}" now remaining_secs settle_secs
+                zgpt_cli_visible_output_ready "$worker_cmd" "$family_override" "$screen" "$ready_pattern" "$ready_regex" || return 1
+                settle_secs="$ready_settle_secs"
+                if (( settle_secs > 0 )); then
+                    now="$(date +%s)"
+                    (( now < ready_deadline )) || return 1
+                    remaining_secs=$(( ready_deadline - now ))
+                    if (( settle_secs > remaining_secs )); then
+                        settle_secs="$remaining_secs"
+                    fi
+                    if (( settle_secs > 0 )); then
+                        sleep "$settle_secs"
+                    fi
+                    screen="$(read_ready_screen)"
+                    zgpt_cli_visible_output_ready "$worker_cmd" "$family_override" "$screen" "$ready_pattern" "$ready_regex" || return 1
+                fi
+                return 0
+            }
+            # herdr >=0.7.5 moved top-level `wait output` under `pane wait-output`
+            # ("unknown command: wait" otherwise). The manual poll loop below
+            # still worked as a fallback, but this fast-path silently no-opped.
+            ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_ms")
+            if [[ -n "$ready_pattern" ]]; then
+                ready_wait_args+=(--match "$ready_pattern")
+            else
+                ready_wait_args+=(--regex "$ready_regex")
             fi
-            sleep 1
-        done
+            if hd "${ready_wait_args[@]}" >/dev/null 2>&1; then
+                if maybe_settle_ready "$(read_ready_screen)"; then
+                    ready=true
+                fi
+            fi
+            while [[ "$ready" != true ]]; do
+                now="$(date +%s)"
+                if (( now >= ready_deadline )); then break; fi
+                screen="$(read_ready_screen)"
+                if maybe_settle_ready "$screen"; then
+                    ready=true
+                    break
+                fi
+                sleep 1
+            done
+        fi
         [[ "$ready" == true ]] || { printf 'error: worker prompt not ready: %s\n' "$agent_name" >&2; exit 1; }
     fi
     # A failed paste can still have reached the TUI. Never retry the send;
@@ -775,16 +795,20 @@ if [[ -n "$prompt" ]]; then
     # herdr >=0.7.5 removed `agent send` (see `herdr agent --help`); the pane-
     # scoped equivalent `pane send-text` sends literal text without auto-Enter,
     # same as the old `agent send` did, and needs no agent registration.
-    hd pane send-text "$pane_id" "$prompt" >/dev/null 2>&1 || true
-    rebind_worker_pane || true
-    sleep 2
-    if ! hd pane send-keys "$pane_id" Enter >/dev/null 2>&1; then
+    if [[ "$(zgpt_cli_inject_style "$worker_cmd" "$family_override")" == "bracketed-paste" ]]; then
+        zgpt_herdr_prompt_inject "$pane_id" "$prompt" --bracketed-paste --rebind-fn rebind_worker_pane || true
+    else
+        hd pane send-text "$pane_id" "$prompt" >/dev/null 2>&1 || true
+        rebind_worker_pane || true
+        sleep 2
+        if ! hd pane send-keys "$pane_id" Enter >/dev/null 2>&1; then
+            rebind_worker_pane || true
+            hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || true
+        fi
+        sleep 2
         rebind_worker_pane || true
         hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || true
     fi
-    sleep 2
-    rebind_worker_pane || true
-    hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || true
 fi
 
 # ── Restore manager focus (if requested and anchor exists) ──────────────────

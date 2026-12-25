@@ -43,8 +43,7 @@ Required:
   --task-file <path>        Read the task prompt from a file instead of --task.
 
 Options:
-  --command <cmd>           Worker CLI. Default: ZFLOW_WORKER_CMD, then legacy
-                            GPT_WORKER_CMD, then claude.
+  --command <cmd>           Worker CLI. Default: ZFLOW_WORKER_CMD, then claude.
   --artifact <path>         Optional: file the worker is asked to write. When provided, the
                             task prompt includes file-write instructions and artifact=<path>
                             is printed on completion. Completion is detected via the
@@ -67,7 +66,7 @@ Options:
   --command-arg <arg>       Extra arg for the worker CLI (repeatable). Codex-family
                             workers receive --disable apps before these values by default;
                             append --command-arg --enable --command-arg apps to re-enable.
-  --family <family>         Override CLI family: claude|codex|pi|grok|agy|generic.
+  --family <family>         Override CLI family: claude|codex|pi|grok|agy|dsh|generic.
   --bare / --no-bare        Force adding / not adding --command-arg --bare. Default: auto — add it
                             for Claude-family CLIs ONLY when ANTHROPIC_API_KEY is set, skip
                             otherwise. --bare makes Anthropic auth strictly
@@ -86,7 +85,8 @@ Options:
   --token <token>           Completion marker token. Default: derived from --name.
   --ready-pattern <str>     Prompt glyph that means "ready to inject". Default: auto — ❯ for
                             Claude-family and Grok-family CLIs, › for codex-family, "? for
-                            shortcuts" for Antigravity (agy). Family "generic" CLIs (e.g.
+                            shortcuts" for Antigravity (agy), and Herdr agent status idle/done
+                            for DeepSeek Harness (dsh). Family "generic" CLIs (e.g.
                             opencode) have no reliable auto glyph and must set this explicitly or
                             the run ends in ready_timeout.
   --ready-regex <regex>     Regex used for readiness when --ready-pattern is absent. Pi defaults
@@ -160,7 +160,7 @@ source "$script_dir/zgpt-common.sh"
 source "$script_dir/zgpt-cli-adapter.sh"
 
 name=""
-worker_default_cmd="${ZFLOW_WORKER_CMD:-${GPT_WORKER_CMD:-claude}}"
+worker_default_cmd="${ZFLOW_WORKER_CMD:-claude}"
 command_cmd=""
 command_explicit=false
 artifact=""
@@ -179,6 +179,7 @@ effort_style="none"
 token=""
 ready_pattern=""   # empty = auto-pick by command family (see below)
 ready_regex=""      # empty = auto-pick; literal ready_pattern has precedence
+ready_explicit=false
 ready_timeout=90
 timeout=900
 max_timeout="${ZGPT_RUN_WORKER_MAX_TIMEOUT:-21600}"
@@ -224,8 +225,8 @@ while [[ $# -gt 0 ]]; do
         --no-effort-flag) effort_flag=off; shift;;
         --session) export ZGPT_HERDR_SESSION="${2:?}"; shift 2;;
         --token) token="${2:?}"; shift 2;;
-        --ready-pattern) ready_pattern="${2:?}"; shift 2;;
-        --ready-regex) ready_regex="${2:?}"; shift 2;;
+        --ready-pattern) ready_pattern="${2:?}"; ready_explicit=true; shift 2;;
+        --ready-regex) ready_regex="${2:?}"; ready_explicit=true; shift 2;;
         --ready-timeout) ready_timeout="${2:?}"; shift 2;;
         --timeout) timeout="${2:?}"; shift 2;;
         --max-timeout) max_timeout="${2:?}"; shift 2;;
@@ -266,10 +267,9 @@ case "$report_mode" in
 esac
 
 # Worker command resolution. --command is highest precedence; otherwise the
-# single configured worker command (ZFLOW_WORKER_CMD, then legacy GPT_WORKER_CMD,
-# then claude).
+# single configured worker command (ZFLOW_WORKER_CMD, then claude).
 [[ -n "$command_cmd" ]] || command_cmd="$worker_default_cmd"
-[[ -n "$command_cmd" ]] || die "no worker command: pass --command <cmd> or set ZFLOW_WORKER_CMD (legacy GPT_WORKER_CMD is also honored)"
+[[ -n "$command_cmd" ]] || die "no worker command: pass --command <cmd> or set ZFLOW_WORKER_CMD"
 
 # Worker-depth guard. This MUST be a hard failure, not advisory telemetry:
 # a worker that recurses today can burn hours under the sliding inactivity
@@ -515,7 +515,10 @@ emit_and_exit() {
 }
 
 # 2. Wait until the worker CLI is ready to receive input. Known interactive
-# families require the visible editor glyph; native idle is never sufficient.
+# families require the visible editor glyph; self-reporting TUI families (dsh)
+# report idle/done via `herdr pane report-agent` only once their Session exists
+# (mirroring ndsh), so wait on Herdr agent status unless the caller explicitly
+# overrode readiness with --ready-pattern/--ready-regex.
 # There is one absolute readiness deadline shared by output wait and the poll
 # fallback. An immediate unsupported/error result is a fallback signal, not a
 # second timeout budget.
@@ -557,52 +560,71 @@ maybe_settle_ready() {
     return 0
 }
 
-# herdr >=0.7.5 moved top-level `wait output` under `pane wait-output`.
-ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_timeout_ms")
-if [[ "$(zgpt_cli_family "$command_cmd" "$family_override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
-    # agy 1.5.30+ dropped the "? for shortcuts" footer; its idle input box shows
-    # "(shift+tab to cycle)" instead, and 1.6.x just a bare ">". Wait for any, then let
-    # zgpt_cli_agy_visible_output_ready settle it (a literal --match on the old
-    # footer would block for the whole ready timeout and skip the poll loop).
-    ready_wait_args+=(--regex '(?m)\? for shortcuts|\(shift\+tab to cycle\)|^\s*>\s*$')
-elif [[ -n "$ready_pattern" ]]; then
-    ready_wait_args+=(--match "$ready_pattern")
+if [[ "$ready_explicit" != true ]] && zgpt_cli_ready_via_herdr_agent "$command_cmd" "$family_override"; then
+    while [[ "$ready" != true ]]; do
+        agent_status="$(zgpt_herdr_agent_status "$pane_id" || true)"
+        if [[ -z "$agent_status" ]]; then
+            rebind_worker_pane || true
+            agent_status="$(zgpt_herdr_agent_status "$pane_id" || true)"
+        fi
+        if [[ "$agent_status" == "idle" || "$agent_status" == "done" ]]; then
+            ready=true
+            break
+        fi
+        now="$(current_secs)"
+        if (( now >= ready_deadline )); then
+            break
+        fi
+        sleep 1
+    done
 else
-    ready_wait_args+=(--regex "$ready_regex")
-fi
-if hd "${ready_wait_args[@]}" >/dev/null 2>&1; then
-    if maybe_settle_ready "$(read_ready_screen)"; then
-        ready=true
+    # herdr >=0.7.5 moved top-level `wait output` under `pane wait-output`.
+    ready_wait_args=(pane wait-output "$pane_id" --source visible --timeout "$ready_timeout_ms")
+    if [[ "$(zgpt_cli_family "$command_cmd" "$family_override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
+        # agy 1.5.30+ dropped the "? for shortcuts" footer; its idle input box shows
+        # "(shift+tab to cycle)" instead, and 1.6.x just a bare ">". Wait for any, then let
+        # zgpt_cli_agy_visible_output_ready settle it (a literal --match on the old
+        # footer would block for the whole ready timeout and skip the poll loop).
+        ready_wait_args+=(--regex '(?m)\? for shortcuts|\(shift\+tab to cycle\)|^\s*>\s*$')
+    elif [[ -n "$ready_pattern" ]]; then
+        ready_wait_args+=(--match "$ready_pattern")
+    else
+        ready_wait_args+=(--regex "$ready_regex")
     fi
-fi
-while [[ "$ready" != true ]]; do
-    now="$(current_secs)"
-    if (( now >= ready_deadline )); then
-        break
-    fi
-    # Re-resolve only after a pane read fails. This keeps normal pane-id mode
-    # cheap while allowing a herdr pane replacement to recover by identity.
-    screen="$(read_ready_screen)"
-    if maybe_settle_ready "$screen"; then
-        ready=true
-        break
-    fi
-    now="$(current_secs)"
-    if (( now < ready_deadline )); then
-        sleep_secs="$poll"
-        remaining_secs=$(( ready_deadline - now ))
-        if (( sleep_secs > remaining_secs )); then
-            sleep_secs="$remaining_secs"
+    if hd "${ready_wait_args[@]}" >/dev/null 2>&1; then
+        if maybe_settle_ready "$(read_ready_screen)"; then
+            ready=true
         fi
-        if (( sleep_secs < 1 )); then
-            sleep_secs=1
-        fi
-        sleep "$sleep_secs"
     fi
-done
+    while [[ "$ready" != true ]]; do
+        now="$(current_secs)"
+        if (( now >= ready_deadline )); then
+            break
+        fi
+        # Re-resolve only after a pane read fails. This keeps normal pane-id mode
+        # cheap while allowing a herdr pane replacement to recover by identity.
+        screen="$(read_ready_screen)"
+        if maybe_settle_ready "$screen"; then
+            ready=true
+            break
+        fi
+        now="$(current_secs)"
+        if (( now < ready_deadline )); then
+            sleep_secs="$poll"
+            remaining_secs=$(( ready_deadline - now ))
+            if (( sleep_secs > remaining_secs )); then
+                sleep_secs="$remaining_secs"
+            fi
+            if (( sleep_secs < 1 )); then
+                sleep_secs=1
+            fi
+            sleep "$sleep_secs"
+        fi
+    done
 
-if [[ "$ready" != true ]] && maybe_settle_ready "$(read_ready_screen)"; then
-    ready=true   # one last look: the blocking wait above can use up the whole deadline
+    if [[ "$ready" != true ]] && maybe_settle_ready "$(read_ready_screen)"; then
+        ready=true   # one last look: the blocking wait above can use up the whole deadline
+    fi
 fi
 if [[ "$ready" != true ]]; then
     printf 'zgpt-run-worker: %s not ready after %ss\n' "$name" "$ready_timeout" >&2
@@ -611,12 +633,18 @@ fi
 
 # 3. Inject the task and submit.
 # Preferred path: `herdr agent prompt` (bracketed paste + auto-Enter) for
-# detected agent panes. It falls back to the pane send-text + Enter dance for
-# non-agent/unknown panes, herdr without `agent prompt`, and definitive prompt
-# failures. Send-once semantics are preserved: an ambiguous timeout/unknown
-# transport result never falls back or resends — the text may already have
-# reached the TUI, and the completion loop below is the arbiter.
-zgpt_herdr_prompt_inject "$pane_id" "$prompt" --rebind-fn rebind_worker_pane || true
+# detected agent panes. Self-reporting TUIs whose `agent prompt` is unsupported
+# by Herdr (e.g. dsh, which returns agent_not_ready in Herdr 0.9.0) use direct
+# bracketed-paste injection into the pane instead. Other families fall back to
+# the pane send-text + Enter dance on definitive prompt failures. Send-once
+# semantics are preserved: an ambiguous timeout/unknown transport result never
+# falls back or resends — the text may already have reached the TUI, and the
+# completion loop below is the arbiter.
+inject_args=(--rebind-fn rebind_worker_pane)
+if [[ "$(zgpt_cli_inject_style "$command_cmd" "$family_override")" == "bracketed-paste" ]]; then
+    inject_args+=(--bracketed-paste)
+fi
+zgpt_herdr_prompt_inject "$pane_id" "$prompt" "${inject_args[@]}" || true
 
 # 4. Block until the pane transcript contains the assembled WORKER_DONE:<token> marker.
 #    Build the marker at runtime by concatenating two literals so this script file

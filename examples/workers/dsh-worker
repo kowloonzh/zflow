@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# dsh-worker — example zflow worker wrapper (optional; copy and adapt):
+# DeepSeek Harness TUI frontend over the web profile.
+#
+# Mirrors ndsh: when `dsh-host` is on PATH, attach to its resident Host
+# (starting it on demand) instead of spawning a dedicated `dsh web` per worker.
+# Set DSH_URL or DSH_TUI_OWN_HOST=1 to bypass the resident Host. Extra args
+# (e.g. --effort, --model, --resume, -p) pass through to `dsh tui`.
+if command -v dsh-host >/dev/null 2>&1; then
+    exec dsh-host tui "$@"
+fi
+exec dsh tui "$@"

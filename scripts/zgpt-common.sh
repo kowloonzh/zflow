@@ -324,11 +324,17 @@ zgpt_herdr_has_agent_prompt() {
 #   --wait-ms <ms>     timeout for --wait. Default 120000.
 #   --rebind-fn <fn>   zero-arg function to re-resolve $pane_id on a pane-dance
 #                      failure (pane moves); must reassign the caller's pane_id.
+#   --bracketed-paste  bypass `herdr agent prompt` and send text directly to the
+#                      pane wrapped in bracketed-paste sequences
+#                      (\x1b[200~...\x1b[201~) before Enter. Needed for manually
+#                      reported TUI agents like dsh (Herdr 0.9.0 returns
+#                      agent_not_ready on `agent prompt`, and raw newlines would
+#                      submit mid-prompt).
 zgpt_herdr_prompt_inject() {
     local pane_id="${1:-}" text="${2:-}"
     shift 2 || true
     [[ -n "$pane_id" && -n "$text" ]] || return 1
-    local settle="2" double_mode="always" wait_flag=0 wait_ms="120000" rebind_fn=""
+    local settle="2" double_mode="always" wait_flag=0 wait_ms="120000" rebind_fn="" bracketed_paste=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --settle) settle="${2:-2}"; shift 2 ;;
@@ -336,11 +342,12 @@ zgpt_herdr_prompt_inject() {
             --wait) wait_flag=1; shift ;;
             --wait-ms) wait_ms="${2:-120000}"; shift 2 ;;
             --rebind-fn) rebind_fn="${2:-}"; shift 2 ;;
+            --bracketed-paste) bracketed_paste=1; shift ;;
             *) break ;;
         esac
     done
 
-    if zgpt_herdr_has_agent_prompt; then
+    if [[ "$bracketed_paste" != "1" ]] && zgpt_herdr_has_agent_prompt; then
         local args=(agent prompt "$pane_id" "$text")
         if [[ "$wait_flag" == "1" ]]; then
             args+=(--wait --timeout "$wait_ms")
@@ -357,15 +364,20 @@ zgpt_herdr_prompt_inject() {
         esac
         # Definitive failures fall through to the pane dance below.
         case "$out" in
-            *agent_not_running*|*agent_not_detected*|*not*detected*|*no*agent*|*unknown*command*|*command*not*found*|*socket*refused*|*not*supported*|*does*not*support*) ;;
+            *agent_not_running*|*agent_not_detected*|*agent_not_ready*|*not*detected*|*no*agent*|*unknown*command*|*command*not*found*|*socket*refused*|*not*supported*|*does*not*support*) ;;
             *) return "$rc" ;;
         esac
+    fi
+
+    local payload="$text"
+    if [[ "$bracketed_paste" == "1" ]]; then
+        payload=$'\x1b[200~'"$text"$'\x1b[201~'
     fi
 
     # Fallback pane dance. Send-once doctrine applies here too: pane
     # send/read failures are swallowed, never retried as a fresh paste.
     if [[ "$double_mode" == "always" ]]; then
-        hd pane send-text "$pane_id" "$text" >/dev/null 2>&1 || true
+        hd pane send-text "$pane_id" "$payload" >/dev/null 2>&1 || true
         if [[ -n "$rebind_fn" ]]; then "$rebind_fn" || true; fi
         hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || {
             if [[ -n "$rebind_fn" ]]; then "$rebind_fn" || true; fi
@@ -375,7 +387,7 @@ zgpt_herdr_prompt_inject() {
         if [[ -n "$rebind_fn" ]]; then "$rebind_fn" || true; fi
         hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || true
     else
-        hd pane send-text "$pane_id" "$text" >/dev/null 2>&1 || true
+        hd pane send-text "$pane_id" "$payload" >/dev/null 2>&1 || true
         sleep "$settle"
         hd pane send-keys "$pane_id" Enter >/dev/null 2>&1 || true
         if [[ "$double_mode" == "large" && ( "${#text}" -gt 80 || "$text" == *$'\n'* ) ]]; then

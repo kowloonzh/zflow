@@ -27,6 +27,11 @@ assert_eq "$(family grok)" grok 'grok family: bare "grok"'
 assert_eq "$(family agy)" agy 'agy family: bare "agy"'
 assert_eq "$(family antigravity)" agy 'agy family: bare "antigravity"'
 assert_eq "$(family antigravity-cli)" agy 'agy family: bare "antigravity-cli"'
+assert_eq "$(family dsh)" dsh 'dsh family: bare "dsh"'
+assert_eq "$(family dsh-worker)" dsh 'dsh family: "dsh-worker"'
+assert_eq "$(family startdsh)" dsh 'dsh family: "startdsh"'
+assert_eq "$(family startdsh-fast)" dsh 'dsh family: "startdsh-fast"'
+assert_eq "$(family ndsh)" dsh 'dsh family: "ndsh"'
 assert_eq "$(family bash)" generic 'generic family: bare "bash"'
 assert_eq "$(family strategy)" generic 'generic family: "strategy" does not match agy'
 assert_eq "$(family some-unrecognized-tool)" generic 'generic family: unrecognized name'
@@ -62,12 +67,14 @@ assert_eq "$(family /opt/tools/startcccodex)" claude 'absolute path to startccco
 assert_eq "$(family /usr/local/bin/codex)" codex 'absolute path to codex is Codex family'
 assert_eq "$(family /usr/local/bin/startgrok-build)" grok 'absolute path to startgrok-build is Grok family'
 assert_eq "$(family /Users/me/.local/bin/agy)" agy 'absolute path to agy is Agy family'
+assert_eq "$(family /Users/me/.local/bin/dsh-worker)" dsh 'absolute path to dsh-worker is Dsh family'
 assert_eq "$(family ./startbridge-grok)" claude 'relative path to startbridge-grok is Claude family'
 
 printf '\n== --family / override wins over name-based classification ==\n'
 assert_eq "$(family codex claude)" claude 'explicit override claude wins over codex-looking name'
 assert_eq "$(family claude grok)" grok 'explicit override grok wins over claude-looking name'
 assert_eq "$(family claude agy)" agy 'explicit override agy wins over claude-looking name'
+assert_eq "$(family claude dsh)" dsh 'explicit override dsh wins over claude-looking name'
 assert_eq "$(family claude antigravity)" agy 'explicit override antigravity normalizes to agy'
 assert_eq "$(family claude antigravity-cli)" agy 'explicit override antigravity-cli normalizes to agy'
 assert_eq "$(family startcccodex codex)" codex 'explicit override codex wins over the startcccodex special case'
@@ -81,6 +88,7 @@ assert_eq "$(zgpt_cli_ready_pattern claude)" '❯' 'claude ready pattern is ❯'
 assert_eq "$(zgpt_cli_ready_pattern grok)" '❯' 'grok ready pattern is ❯ (Claude-like prompt)'
 assert_eq "$(zgpt_cli_ready_pattern codex)" '›' 'codex ready pattern is ›'
 assert_eq "$(zgpt_cli_ready_pattern agy)" '? for shortcuts' 'agy ready pattern is ? for shortcuts'
+assert_eq "$(zgpt_cli_ready_pattern dsh)" '❯' 'dsh ready pattern is ❯'
 assert_eq "$(zgpt_cli_ready_regex pi)" '^─{8,}[[:space:]]*$' 'pi has its own bordered-editor ready regex'
 assert_eq "$(zgpt_cli_ready_regex claude)" '' 'claude has no ready regex (uses ready pattern instead)'
 assert_eq "$(zgpt_cli_ready_regex codex)" '' 'codex has no ready regex (uses ready pattern instead)'
@@ -127,21 +135,42 @@ assert_fail 'agy 1.6 prompt box with typed text is not ready' agy_ready $'──
 assert_fail 'agy 1.6 bare > outside a prompt box is not ready' agy_ready $'quoted\n>\ntext'
 assert_fail 'agy 1.6 bare prompt box while signing in is not ready' agy_ready $'You are currently not signed in.\n────────────────────\n>\n────────────────────'
 
+printf '\n== DeepSeek Harness (dsh) readiness & injection capabilities ==\n'
+assert_ok 'dsh uses Herdr agent readiness by default' zgpt_cli_ready_via_herdr_agent dsh
+assert_ok 'dsh-worker uses Herdr agent readiness by default' zgpt_cli_ready_via_herdr_agent dsh-worker
+assert_fail 'claude does not use Herdr agent readiness' zgpt_cli_ready_via_herdr_agent claude
+assert_fail 'agy does not use Herdr agent readiness' zgpt_cli_ready_via_herdr_agent agy
+assert_eq "$(zgpt_cli_inject_style dsh)" 'bracketed-paste' 'dsh uses bracketed-paste injection'
+assert_eq "$(zgpt_cli_inject_style dsh-worker)" 'bracketed-paste' 'dsh-worker uses bracketed-paste injection'
+assert_eq "$(zgpt_cli_inject_style claude)" 'default' 'claude uses default injection'
+assert_eq "$(zgpt_cli_inject_style agy)" 'default' 'agy uses default injection'
+dsh_ready() { zgpt_cli_visible_output_ready dsh '' "$1" '❯' ''; }
+assert_ok 'dsh idle composer screen is ready' dsh_ready $'╭──────────╮\n│ ❯        │\n╰──────────╯'
+assert_fail 'dsh starting session screen is not ready' dsh_ready $'Starting session...\n╭──────────╮\n│ ❯        │\n╰──────────╯'
+assert_fail 'dsh running turn screen is not ready' dsh_ready $'• Working (3s • esc to interrupt)\n╭──────────╮\n│ ❯        │\n╰──────────╯'
+assert_fail 'dsh question overlay is not ready' dsh_ready $'❯ Option 1\nEnter to select · Esc to cancel'
+assert_fail 'dsh exit confirmation hint is not ready' dsh_ready $'Press Ctrl+C again to exit\n│ ❯ │'
+
 printf '\n== Exit prompt and print style per family ==\n'
 assert_eq "$(zgpt_cli_exit_prompt claude)" '/exit' 'claude exit prompt is /exit'
 assert_eq "$(zgpt_cli_exit_prompt codex)" '/exit' 'codex exit prompt is /exit'
 assert_eq "$(zgpt_cli_exit_prompt pi)" '/exit' 'pi exit prompt is /exit'
 assert_eq "$(zgpt_cli_exit_prompt grok)" '/exit' 'grok exit prompt is /exit'
 assert_eq "$(zgpt_cli_exit_prompt agy)" '/exit' 'agy exit prompt is /exit'
+assert_eq "$(zgpt_cli_exit_prompt dsh)" '/exit' 'dsh exit prompt is /exit'
+assert_eq "$(zgpt_cli_exit_prompt dsh-worker)" '/exit' 'dsh-worker exit prompt is /exit'
 assert_eq "$(zgpt_cli_exit_prompt bash)" 'exit' 'generic exit prompt is exit'
 assert_eq "$(zgpt_cli_print_style agy)" 'claude' 'agy uses claude-compatible -p print style'
+assert_eq "$(zgpt_cli_print_style dsh)" 'claude' 'dsh uses claude-compatible -p print style'
 assert_ok 'agy requires visible editor readiness' zgpt_cli_requires_visible_editor agy
+assert_ok 'dsh requires editor/agent readiness' zgpt_cli_requires_visible_editor dsh
 
 printf '\n== Startup capability differences per family ==\n'
 export ANTHROPIC_API_KEY=sk-test-key
 assert_ok 'claude gets --bare when ANTHROPIC_API_KEY is set' zgpt_cli_startup_bare claude
 assert_fail 'codex never gets --bare, even with ANTHROPIC_API_KEY set' zgpt_cli_startup_bare codex
 assert_fail 'agy never gets --bare, even with ANTHROPIC_API_KEY set' zgpt_cli_startup_bare agy
+assert_fail 'dsh never gets --bare, even with ANTHROPIC_API_KEY set' zgpt_cli_startup_bare dsh
 unset ANTHROPIC_API_KEY
 assert_fail 'claude does not get --bare without ANTHROPIC_API_KEY' zgpt_cli_startup_bare claude
 assert_fail 'codex never gets --bare' zgpt_cli_startup_bare codex
@@ -154,6 +183,7 @@ assert_eq "$(zgpt_cli_approve_flag grok)" '--always-approve' 'grok gets --always
 assert_eq "$(zgpt_cli_approve_flag agy)" '--dangerously-skip-permissions' 'agy gets --dangerously-skip-permissions'
 assert_eq "$(zgpt_cli_approve_flag claude)" '' 'claude has no approve flag'
 assert_eq "$(zgpt_cli_approve_flag codex)" '' 'codex has no approve flag'
+assert_eq "$(zgpt_cli_approve_flag dsh)" '' 'dsh has no approve flag'
 
 assert_ok 'agy auto-approves by default' zgpt_cli_startup_approve agy ''
 assert_ok 'agy auto-approves with unrelated args' zgpt_cli_startup_approve agy '' --model gemini
@@ -168,10 +198,12 @@ assert_fail 'claude does not disable apps' zgpt_cli_startup_disable_apps claude
 assert_fail 'pi does not disable apps' zgpt_cli_startup_disable_apps pi
 assert_fail 'grok does not disable apps' zgpt_cli_startup_disable_apps grok
 assert_fail 'agy does not disable apps' zgpt_cli_startup_disable_apps agy
+assert_fail 'dsh does not disable apps' zgpt_cli_startup_disable_apps dsh
 
 assert_ok 'claude effort style is flag' test "$(zgpt_cli_effort_style claude)" = flag
 assert_ok 'grok effort style is flag' test "$(zgpt_cli_effort_style grok)" = flag
 assert_ok 'agy effort style is flag' test "$(zgpt_cli_effort_style agy)" = flag
+assert_ok 'dsh effort style is flag' test "$(zgpt_cli_effort_style dsh)" = flag
 assert_ok 'dsh-worker effort style is flag' test "$(zgpt_cli_effort_style dsh-worker)" = flag
 assert_ok 'codex effort style is codex' test "$(zgpt_cli_effort_style codex)" = codex
 assert_ok 'pi effort style is pi' test "$(zgpt_cli_effort_style pi)" = pi

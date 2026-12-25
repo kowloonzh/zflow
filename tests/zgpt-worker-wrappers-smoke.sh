@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" ZFLOW_STATE_ROOT="$tmp/state"
 unset CLAUDE_CONFIG_DIR
 mkdir -p "$HOME" "$tmp/stub" "$tmp/work a" "$ZFLOW_STATE_ROOT/live"
-for c in claude agy; do
+for c in claude agy dsh; do
     printf '#!/bin/sh\necho "%s $*"\n' "$c" > "$tmp/stub/$c"; chmod +x "$tmp/stub/$c"
 done
 export PATH="$tmp/stub:$PATH"
@@ -54,6 +54,11 @@ printf 'not json' > "$agy_cfg"; printf 'not json' > "$cl_cfg"
 eq "$(run "$tmp" "$root/examples/workers/agy-worker")" 'agy --dangerously-skip-permissions' 'agy still starts on a malformed settings file'
 eq "$(run "$tmp" "$root/examples/workers/claude-worker")" 'claude --dangerously-skip-permissions' 'claude still starts on a malformed config'
 eq "$(cat "$agy_cfg")$(cat "$cl_cfg")" 'not jsonnot json' 'malformed files are left untouched'
+
+eq "$(run "$tmp/work a" "$root/examples/workers/dsh-worker" --effort high)" 'dsh tui --effort high' 'dsh-worker falls back to dsh tui without dsh-host'
+mkdir -p "$tmp/host-bin"
+printf '#!/bin/sh\necho "dsh-host $*"\n' > "$tmp/host-bin/dsh-host"; chmod +x "$tmp/host-bin/dsh-host"
+eq "$(PATH="$tmp/host-bin:$PATH" run "$tmp/work a" "$root/examples/workers/dsh-worker" --effort high)" 'dsh-host tui --effort high' 'dsh-worker prefers dsh-host tui when available'
 
 printf '\n== Summary ==\n%d passed, %d failed\n' "$passed" "$failed"
 (( failed == 0 ))

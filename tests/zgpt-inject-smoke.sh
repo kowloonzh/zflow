@@ -54,6 +54,10 @@ case "$cmd" in
             printf 'error: agent_not_detected\n' >&2
             exit 1
             ;;
+          not_ready)
+            printf 'error: agent_not_ready\n' >&2
+            exit 1
+            ;;
           ambiguous)
             printf 'error: agent_prompt_stalled\n' >&2
             exit 1
@@ -152,6 +156,23 @@ echo "== never mode single-enters even long text =="
 reset
 zgpt_herdr_prompt_inject w1:p1 "$long_msg" --double-enter never
 [[ "$(grep -c '^send-keys' "$ZGPT_PANE_LOG")" == 1 ]] && ok "never-mode single-enter" || bad "expected 1 send-keys: $(cat "$ZGPT_PANE_LOG")"
+
+echo "== falls back to pane dance on agent_not_ready =="
+reset
+export ZGPT_FAKE_PROMPT_MODE=not_ready
+zgpt_herdr_prompt_inject w1:p1 "hello" --settle 0
+grep -q '^send-text w1:p1 hello$' "$ZGPT_PANE_LOG" && ok "agent_not_ready fallback sent text" || bad "no send-text: $(cat "$ZGPT_PANE_LOG")"
+grep -q '^send-keys' "$ZGPT_PANE_LOG" && ok "agent_not_ready fallback sent Enter" || bad "no send-keys: $(cat "$ZGPT_PANE_LOG")"
+
+echo "== --bracketed-paste bypasses agent prompt and wraps text =="
+reset
+export ZGPT_FAKE_HAS_AGENT_PROMPT=1
+export ZGPT_FAKE_PROMPT_MODE=success
+zgpt_herdr_prompt_inject w1:p1 "$multi_msg" --bracketed-paste --settle 0
+if grep -q '^herdr agent prompt ' "$ZGPT_CALL_LOG"; then bad "bracketed-paste must bypass agent prompt: $(cat "$ZGPT_CALL_LOG")"; else ok "bracketed-paste bypassed agent prompt"; fi
+expected_paste=$'\x1b[200~'"$multi_msg"$'\x1b[201~'
+if grep -qF "send-text w1:p1 $expected_paste" "$ZGPT_PANE_LOG"; then ok "bracketed-paste wrapped payload"; else bad "missing bracketed-paste framing: $(cat "$ZGPT_PANE_LOG")"; fi
+grep -q '^send-keys' "$ZGPT_PANE_LOG" && ok "bracketed-paste sent Enter" || bad "no send-keys: $(cat "$ZGPT_PANE_LOG")"
 
 echo "== missing args rejected =="
 reset
