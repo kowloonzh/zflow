@@ -27,6 +27,22 @@ zgpt_repo_tab_name() {
     printf 'agents:%s\n' "$(zgpt_repo_name_for_cwd "$cwd")"
 }
 
+# Build a compact tab label for a dedicated per-worker tab: "worker:<name>".
+# The pane inside the tab still carries the full "worker:<name> · <repo>@<branch>"
+# label; keeping the tab label short prevents truncation in the tab bar.
+zgpt_worker_tab_name() {
+    local name="${1:-worker}" cap=40
+    name="$(zgpt__pane_label_sanitize "$name")"
+    [[ -n "$name" ]] || name="worker"
+    local prefix="worker:"
+    local max_len=$(( cap - ${#prefix} ))
+    if (( max_len < 0 )); then max_len=0; fi
+    if (( ${#name} > max_len )); then
+        name="${name:0:max_len}"
+    fi
+    printf '%s%s\n' "$prefix" "$name"
+}
+
 # Choose a pane split direction from a pane's live rect. Terminal character
 # cells are about 2:1 tall:wide, so a pane whose width exceeds twice its
 # height is "wide" — split it vertically (right) along its long edge; a tall
@@ -761,6 +777,34 @@ zgpt_herdr_find_suitable_repo_tab() {
         i=$((i + 1))
     done
     return 1
+}
+
+# Create a dedicated Herdr tab for a single worker (1 worker = 1 tab).
+# Never reuses an existing tab and never splits the caller's pane.
+# Prints key=value placement lines matching zgpt_herdr_resolve_target_placement:
+#   placement_source=new-worker-tab
+#   target_tab_id=<id>
+#   created_tab_id=<id>
+#   root_pane_id=<id>
+zgpt_herdr_create_worker_tab() {
+    local name="${1:-worker}" cwd="${2:-$PWD}"
+    local tab_label result created_tab_id root_pane_id
+    tab_label="$(zgpt_worker_tab_name "$name")"
+    result="$(hd tab create --cwd "$cwd" --label "$tab_label" --no-focus 2>&1)"
+    created_tab_id="$(printf '%s\n' "$result" | jq -r '.result.tab.tab_id // empty' 2>/dev/null)"
+    [[ -n "$created_tab_id" ]] || {
+        printf 'error: could not create worker tab %q; herdr returned: %s\n' "$tab_label" "$result" >&2
+        return 2
+    }
+    root_pane_id="$(printf '%s\n' "$result" | jq -r '.result.root_pane.pane_id // empty' 2>/dev/null)"
+    [[ -n "$root_pane_id" ]] || {
+        printf 'error: herdr tab create did not return root_pane.pane_id for %q; herdr returned: %s\n' "$tab_label" "$result" >&2
+        return 2
+    }
+    printf 'placement_source=new-worker-tab\n'
+    printf 'target_tab_id=%s\n' "$created_tab_id"
+    printf 'created_tab_id=%s\n' "$created_tab_id"
+    printf 'root_pane_id=%s\n' "$root_pane_id"
 }
 
 # Find or create the repo-named tab used when a detached manager has no stable

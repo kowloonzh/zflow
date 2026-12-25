@@ -4,8 +4,9 @@ Agent skill for visible, model-agnostic **AI worker runtime on top of [herdr](ht
 
 Two roles. The session you are in is the **manager** — it analyses, designs, decides, decomposes,
 writes each worker's prompt, dispatches, monitors, reviews and integrates. Each **worker** is a real
-interactive CLI in its own herdr pane, so you can watch and steer live processes instead of hidden
-subagents. Only one environment variable is needed: `ZFLOW_WORKER_CMD`.
+interactive CLI in its own dedicated herdr tab (1 worker = 1 tab by default), so you can watch and
+steer live processes instead of hidden subagents without splitting the manager tab. Only one
+environment variable is needed: `ZFLOW_WORKER_CMD`.
 
 The split is **delegate execution, not judgement**: code, tests and test runs go to a worker;
 design, proposals, review and decisions stay in the manager session. That is what keeps the

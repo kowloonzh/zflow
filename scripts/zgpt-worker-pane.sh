@@ -6,24 +6,19 @@ usage() {
 Usage: zgpt-worker-pane.sh [options]
        zgpt-worker-pane.sh tab-for-pane <pane-id>
 
-Launch a visible AI worker in a herdr pane. Same CLI interface as earlier
-zgpt releases; current internals use herdr.
+Launch a visible AI worker in its own herdr tab (by default) or split into an
+explicitly targeted tab. Same CLI interface as earlier zgpt releases; current
+internals use herdr.
 
 Subcommands:
   tab-for-pane <pane-id>    Print the tab id that owns the given pane id.
                             Uses herdr pane get (no jq flat-array footgun).
 
-Placement is repo-aware. Precedence:
-  explicit --tab-id  >  ZGPT_TAB_ID/ZJ_TAB_ID  >  ZGPT_MANAGER_PANE_ID/ZJ_PANE_ID  >
-  herdr pane current  >  herdr pane process-info --current + pane get  >  repo-tab fallback.
-If no anchor or live current pane is found, the script reuses or creates a repo-named tab,
-agents:<basename of --cwd>, so background launches do not depend on session-wide UI focus.
-
-When a worker launches another worker, the child worker must target the invoking worker's
-own pane, not the grandparent manager pane. The launcher writes the new worker's own
-pane id into the runner it generates, and the runner exports that id as
-ZGPT_MANAGER_PANE_ID (and the ZJ_PANE_ID alias) while clearing stale inherited pane/tab
-anchors. This keeps nested placement anchored to the current worker panel.
+Placement defaults to one dedicated new tab per worker (`worker:<name>`), never
+splitting the manager's tab or sharing a tab with other workers; when `--close`
+or `--close-on-exit` / print mode finishes, the worker's tab is closed with it.
+Pass `--tab-id <id>` (or set `ZGPT_TAB_ID`/`ZJ_TAB_ID`) to split into a
+specific existing tab instead.
 
 Options:
   --name <name>             Pane/worker name. Default: gpt-worker-<timestamp>
@@ -31,10 +26,10 @@ Options:
                             model only uses "worker"; kept as a label override.
   --no-tab-rename           Do not rename an anchored manager tab (repo tabs are already named).
   --no-restore-focus        Leave focus on the new worker pane instead of restoring the manager pane.
-  --tab-id <id>             Target this herdr tab id explicitly (e.g. w1:t3).
-  --print-created-tab-id    Also print created_tab_id=<id> when the helper creates a repo tab.
+  --tab-id <id>             Split into this existing herdr tab id instead of creating a new tab (e.g. w1:t3).
+  --print-created-tab-id    Also print created_tab_id=<id> when the helper creates a new tab.
   --cwd <dir>               Working directory for the worker. Default: current directory
-  --direction <dir>         Pane direction: right, down, left, up. Default: right
+  --direction <dir>         Pane split direction (used with --tab-id): right, down, left, up. Default: right
   --mode <mode>             interactive or print. Default: interactive
   --prompt <text>           Prompt to pass to the worker command
   --prompt-file <path>      Read prompt from a file
@@ -292,10 +287,17 @@ if [[ "$restore_focus" == true && -n "$manager_pane_id" ]]; then
     fi
 fi
 
-# Resolve placement metadata. The helper already preserves explicit/env/current
-# precedence and falls back to the repo tab when no live current pane is known.
-placement_meta="$(zgpt_herdr_resolve_target_placement "$tab_id" "$cwd")"
-placement_rc=$?
+# Resolve placement metadata. By default each worker gets its own dedicated new
+# tab (1 worker = 1 tab, never splitting the manager pane or sharing a tab with
+# sibling workers). Passing --tab-id (or ZGPT_TAB_ID/ZJ_TAB_ID) opts into
+# splitting inside that specific tab instead.
+if [[ -n "$tab_id" || -n "${ZGPT_TAB_ID:-${ZJ_TAB_ID:-}}" ]]; then
+    placement_meta="$(zgpt_herdr_resolve_target_placement "$tab_id" "$cwd")"
+    placement_rc=$?
+else
+    placement_meta="$(zgpt_herdr_create_worker_tab "$name" "$cwd")"
+    placement_rc=$?
+fi
 if [[ "$placement_rc" -ne 0 ]]; then
     exit "$placement_rc"
 fi
@@ -307,11 +309,11 @@ manager_pane_id="$(printf '%s\n' "$placement_meta" | sed -n 's/^manager_pane_id=
 placement_reason="$(printf '%s\n' "$placement_meta" | sed -n 's/^placement_reason=//p' | sed -n '1p')"
 root_pane_id="$(printf '%s\n' "$placement_meta" | sed -n 's/^root_pane_id=//p' | sed -n '1p')"
 
-# Persist ownership so later workers reusing this repo tab can remove it when
-# they are the last pane.  A tab that predated the launcher has no marker.
+# Persist ownership so --close / worker exit removes the tab we created.
+# A tab that predated the launcher has no marker.
 mark_owned_tab "$created_tab_id"
 
-if [[ -n "$target_tab_id" ]]; then
+if [[ -n "$target_tab_id" && "$placement_source" != "new-worker-tab" ]]; then
     # Previously skipped renaming when placement_source was herdr-pane-current
     # or herdr-process-info-current (the manager's own detected tab), which left
     # a manager's numerically-labeled tab ("1", "2") unnamed forever. The

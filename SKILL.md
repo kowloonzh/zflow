@@ -11,13 +11,14 @@ and none of the manager/worker rules below apply. The opt-in covers the task it 
 does not carry over to later, unrelated tasks.
 
 Two roles, nothing else. **You** (the session reading this) are the manager. Each **worker** is a
-real interactive CLI running in its own herdr pane, launched and driven through
+real interactive CLI running in its own dedicated herdr tab (1 worker = 1 tab by default; pass
+`--tab-id <id>` to split into an existing tab instead), launched and driven through
 `scripts/zgpt-run-worker.sh`.
 
 | Role | Who | Job |
 |---|---|---|
 | **manager** | this session | analyse, design, decide, decompose, write prompts, dispatch, monitor, review, integrate, report. No extra configuration. |
-| **worker** | a herdr pane | do one unit of work and stop. |
+| **worker** | its own herdr tab | do one unit of work and stop. |
 
 The manager does not execute; the manager does all the thinking. Workers exist to absorb execution
 *volume*, not to absorb judgement.
@@ -114,7 +115,8 @@ Key options:
 | `--route implement\|inspect\|verify` | task gate; `inspect`/`verify` add a report-only, no-edit default. Default `implement` |
 | `--report-mode compact\|full\|none` | append a report contract to the prompt |
 | `--artifact <path>` | ask the worker to write this file; `artifact=<path>` is printed on completion |
-| `--close` | graceful exit + close the pane when the run finishes |
+| `--close` | graceful exit + close the worker's pane and dedicated tab when the run finishes |
+| `--tab-id <id>` | split into an existing tab instead of opening a new dedicated worker tab |
 | `--ready-pattern <str>` | readiness glyph; required for CLIs with no auto glyph (see Notes) |
 | `--timeout` / `--max-timeout` | inactivity window (default 900s) / absolute ceiling (default 21600s). `--max-timeout 0` removes the cap |
 | `--command-arg <arg>` | extra arg for the worker CLI (repeatable) |

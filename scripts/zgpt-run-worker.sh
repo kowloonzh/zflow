@@ -61,8 +61,8 @@ Options:
   --max-commands <n>        Append a concrete max-command budget for the worker.
   --time-budget <text>      Append an approximate wall-clock budget note.
   --cwd <dir>               Working directory. Default: current directory.
-  --direction <dir>         Pane split direction: right|down|left|up. Default: right.
-  --tab-id <id>             Target this herdr tab id explicitly.
+  --direction <dir>         Pane split direction (used with --tab-id): right|down|left|up. Default: right.
+  --tab-id <id>             Split into this existing herdr tab id instead of creating a new tab.
   --command-arg <arg>       Extra arg for the worker CLI (repeatable). Codex-family
                             workers receive --disable apps before these values by default;
                             append --command-arg --enable --command-arg apps to re-enable.
@@ -104,7 +104,7 @@ Options:
   --log <path>              Launcher log path (passed through to zgpt-worker-pane.sh).
   --no-restore-focus        Leave focus on the new worker pane instead of restoring the manager pane.
   --no-effort-note          Do not append the effort/scope bound to the task.
-  --close                   Graceful exit + close-pane after the marker appears.
+  --close                   Graceful exit + close the worker pane (and its dedicated tab) after the marker appears.
   --allow-nested            Bypass the worker-depth guard: permit this launch even when
                             ZFLOW_WORKER_DEPTH already exceeds the nesting limit. Reserved for
                             deliberate worker-to-worker fan-out; accidental recursion is the

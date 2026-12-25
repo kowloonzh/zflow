@@ -287,6 +287,82 @@ printf '{"result":{"tabs":[]}}\n' >"$d/tabs.json"
 found="$(zgpt_herdr_find_suitable_repo_tab "$repo" || true)"
 assert_eq "$found" '' 'find_suitable_repo_tab returns nothing when no repo tab exists yet'
 
+printf '\n== Dedicated per-worker tab default (1 worker = 1 new tab) ==\n'
+assert_eq "$(zgpt_worker_tab_name dev)" 'worker:dev' 'worker tab name uses worker:<name>'
+long_tab="$(zgpt_worker_tab_name "$(printf 'a%.0s' $(seq 1 60))")"
+if (( ${#long_tab} <= 40 )); then
+    pass "long worker tab name is capped at 40 chars (got ${#long_tab})"
+else
+    fail "long worker tab name exceeded 40 chars (got ${#long_tab})"
+fi
+
+d="$(scenario newtab)"; export FAKE_DIR="$d"
+# Stub herdr that logs every call, serves an existing repo tab AND a current pane
+# in the same repo, and counts tab creates. Default launches must still create a
+# fresh dedicated tab per worker and NEVER call `pane split`.
+nt_bin="$d/bin"; mkdir -p "$nt_bin" "$d/state"
+cat >"$nt_bin/herdr" <<'NTFAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+d="${NT_DIR:?}"
+printf '%s\n' "$*" >>"$d/calls.log"
+if [[ "${1:-}" == --session ]]; then shift 2; fi
+case "${1:-} ${2:-}" in
+  "tab create")
+    n="$(cat "$d/count" 2>/dev/null || echo 0)"
+    n=$((n + 1))
+    printf '%s\n' "$n" >"$d/count"
+    printf '{"result":{"tab":{"tab_id":"w1:t%s"},"root_pane":{"pane_id":"w1:p%s"}}}\n' "$n" "$n"
+    ;;
+  "tab list")
+    printf '{"result":{"tabs":[{"tab_id":"w1:t99","label":"agents:proj"}]}}\n'
+    ;;
+  "tab get")
+    printf '{"result":{"tab":{"label":"agents:proj"}}}\n'
+    ;;
+  "pane current")
+    printf '{"result":{"pane":{"pane_id":"w1:p99","tab_id":"w1:t99","cwd":"%s"}}}\n' "$NT_REPO"
+    ;;
+  "pane list")
+    printf '{"result":{"panes":[{"pane_id":"w1:p99","tab_id":"w1:t99","label":"worker:existing"}]}}\n'
+    ;;
+  "pane layout")
+    printf '{"result":{"layout":{"area":{"width":200,"height":60,"x":0,"y":0},"focused_pane_id":"","panes":[{"pane_id":"w1:p99","focused":false,"rect":{"x":0,"y":0,"width":200,"height":60}}],"splits":[],"tab_id":"w1:t99","workspace_id":"w1","zoomed":false}}}\n'
+    ;;
+  "pane split")
+    printf '{"result":{"pane":{"pane_id":"w1:p100"}}}\n'
+    ;;
+  "pane rename"|"pane report-metadata"|"pane run"|"pane get"|"pane focus"|"tab rename")
+    exit 0
+    ;;
+  *) exit 0 ;;
+esac
+NTFAKE
+chmod +x "$nt_bin/herdr"
+: >"$d/calls.log"
+out1="$(NT_DIR="$d" NT_REPO="$repo" PATH="$nt_bin:$PATH" ZFLOW_STATE_ROOT="$d/state" \
+    "$scripts/zgpt-worker-pane.sh" --name alpha --command true --cwd "$repo" --print-created-tab-id)"
+out2="$(NT_DIR="$d" NT_REPO="$repo" PATH="$nt_bin:$PATH" ZFLOW_STATE_ROOT="$d/state" \
+    "$scripts/zgpt-worker-pane.sh" --name beta --command true --cwd "$repo" --print-created-tab-id)"
+assert_contains "$out1" 'placement_source=new-worker-tab' 'worker 1 uses new-worker-tab by default'
+assert_contains "$out1" 'target_tab_id=w1:t1' 'worker 1 gets its own tab w1:t1'
+assert_contains "$out1" 'created_tab_id=w1:t1' 'worker 1 reports created_tab_id=w1:t1'
+assert_contains "$out2" 'placement_source=new-worker-tab' 'worker 2 also uses new-worker-tab by default'
+assert_contains "$out2" 'target_tab_id=w1:t2' 'worker 2 gets a second independent tab w1:t2 (never reuses t1 or t99)'
+assert_contains "$(cat "$d/calls.log")" 'tab create --cwd' 'default launches invoke herdr tab create'
+assert_contains "$(cat "$d/calls.log")" '--no-focus' 'new worker tabs are created with --no-focus so caller focus stays put'
+assert_not_contains "$(cat "$d/calls.log")" 'tab focus' 'default launches never switch focus to the new worker tab'
+assert_contains "$(cat "$d/calls.log")" '--label worker:alpha' 'worker 1 tab is labeled worker:alpha'
+assert_contains "$(cat "$d/calls.log")" '--label worker:beta' 'worker 2 tab is labeled worker:beta'
+assert_not_contains "$(cat "$d/calls.log")" 'pane split' 'default launches never split an existing pane'
+
+: >"$d/calls.log"
+out3="$(NT_DIR="$d" NT_REPO="$repo" PATH="$nt_bin:$PATH" ZFLOW_STATE_ROOT="$d/state" \
+    "$scripts/zgpt-worker-pane.sh" --name gamma --tab-id w1:t99 --command true --cwd "$repo")"
+assert_contains "$out3" 'placement_source=explicit-tab-id' 'explicit --tab-id still opts into splitting that tab'
+assert_contains "$out3" 'target_tab_id=w1:t99' 'explicit --tab-id targets w1:t99'
+assert_contains "$(cat "$d/calls.log")" 'pane split w1:p99' 'explicit --tab-id splits inside the target tab'
+
 printf '\n== Summary ==\n'
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))
