@@ -5,7 +5,8 @@
 # Interactive Claude Code shows a workspace-trust dialog in every new directory
 # and has no flag to skip it (--dangerously-skip-permissions only covers tool
 # permissions). Pre-accept it for the current directory so a fresh worktree does
-# not block the worker. Only use this in repositories you trust.
+# not block the worker, and drop entries for zflow worktrees that no longer
+# exist. Only use this in repositories you trust.
 #
 # Best effort: on any failure it warns and still starts claude.
 python3 -I - <<'PY' || echo "claude-worker: could not pre-trust $PWD" >&2
@@ -14,6 +15,8 @@ import fcntl, json, os, tempfile
 cfg = os.path.realpath(os.path.join(
     os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~"), ".claude.json"))
 target = os.getcwd()
+state = (os.environ.get("ZFLOW_STATE_ROOT") or "/tmp/zflow").rstrip("/")
+roots = tuple({state + "/", os.path.realpath(state) + "/"})
 
 # No config yet means claude has never run here; let it do its own first-run setup.
 if os.path.exists(cfg):
@@ -21,8 +24,12 @@ if os.path.exists(cfg):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with open(cfg, encoding="utf-8") as fh:
             data = json.load(fh)
-        entry = data.setdefault("projects", {}).setdefault(target, {})
-        if entry.get("hasTrustDialogAccepted") is not True:
+        projects = data.setdefault("projects", {})
+        stale = [p for p in projects if p.startswith(roots) and not os.path.isdir(p)]
+        for p in stale:
+            del projects[p]
+        entry = projects.setdefault(target, {})
+        if stale or entry.get("hasTrustDialogAccepted") is not True:
             entry["hasTrustDialogAccepted"] = True
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg), prefix=".claude-worker-")
             try:

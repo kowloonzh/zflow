@@ -31,6 +31,10 @@ printf '{"keep":"中","projects":{"/other":{"n":1}}}' > "$cl_cfg"; chmod 600 "$c
 run "$tmp/work a" "$root/examples/workers/claude-worker" >/dev/null
 check 'claude-worker trusts cwd and keeps other settings' json "$cl_cfg" 'd["keep"]=="中" and d["projects"]["/other"]=={"n":1} and d["projects"][a[0]]["hasTrustDialogAccepted"] is True' "$tmp/work a"
 eq "$(mode "$cl_cfg")" 0o600 'claude-worker keeps the config mode'
+# cwd is already trusted here, so this also covers a run whose only change is the pruning.
+printf '{"projects":{"/gone":{"n":1},"%s/gone":{"n":2},"%s/live":{"n":3},"%s":{"hasTrustDialogAccepted":true,"n":4}}}' "$ZFLOW_STATE_ROOT" "$ZFLOW_STATE_ROOT" "$tmp/work a" > "$cl_cfg"
+run "$tmp/work a" "$root/examples/workers/claude-worker" >/dev/null
+check 'claude-worker prunes only stale zflow entries' json "$cl_cfg" 'd["projects"]=={"/gone":{"n":1},a[0]:{"n":3},a[1]:{"hasTrustDialogAccepted":True,"n":4}}' "$ZFLOW_STATE_ROOT/live" "$tmp/work a"
 
 eq "$(run "$tmp/work a" "$root/examples/workers/agy-worker" --effort high)" 'agy --dangerously-skip-permissions --effort high' 'agy-worker passes args through'
 check 'agy-worker creates a missing settings file' json "$agy_cfg" 'd["trustedWorkspaces"]==a' "$tmp/work a"
