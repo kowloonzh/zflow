@@ -154,7 +154,10 @@ If a worker is `blocked` (an approval or question prompt), `herdr agent explain 
 
 ## Notes
 
-- **CLIs without a readiness glyph need `--ready-pattern`.** Claude (`❯`), codex (`›`), grok (`❯`),
+- **`status=startup_blocked`** means Claude Code is waiting for its one-time Bypass Permissions
+  confirmation and the task was not sent. Relay the message; the user decides in their own terminal.
+  Never answer that dialog for them.
+- **CLIs without a readiness glyph need `--ready-pattern`.** Claude (`❯` inside its bordered input box), codex (`›`), grok (`❯`),
   pi (bordered editor), Antigravity (`agy`, `? for shortcuts`, the `(shift+tab to cycle)` mode
   placeholder from 1.5.30, or the bare `>` prompt box from 1.6), and DeepSeek Harness (`dsh`,
   detected via Herdr's self-reported `agent_status` `idle`/`done`, and injected via bracketed paste
