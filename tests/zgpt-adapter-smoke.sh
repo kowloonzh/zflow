@@ -117,6 +117,20 @@ assert_fail 'codex still starting MCP servers is not ready' codex_ready $'• St
 assert_fail 'codex screen without composer is not ready' codex_ready $'  >_ OpenAI Codex\n  loading...'
 assert_fail 'codex composer buried above a long transcript is not ready' codex_ready $'› old prompt\na\nb\nc\nd\ne'
 
+printf '\n== Claude composer readiness ==\n'
+claude_ready() { zgpt_cli_visible_output_ready claude '' "$1" '❯' ''; }
+claude_rule='────────────────────'
+claude_bypass_dialog="$claude_rule"$'\n  WARNING: Claude Code running in Bypass Permissions mode\n\n  ❯ No, exit\n    Yes, I accept\n\n  enter to confirm · esc to cancel'
+assert_ok 'claude idle composer with placeholder and footer is ready' claude_ready "~/w ❯ /tmp/zgpt-worker.x"$'\n'"$claude_rule"$'\n❯\xc2\xa0Try "fix typecheck errors"\n'"$claude_rule"$'\n  ⏵⏵ bypass permissions on (shift+tab to cycle)'
+assert_ok 'claude empty composer is ready' claude_ready "$claude_rule"$'\n❯\n'"$claude_rule"
+assert_fail 'shell prompt ending in ❯ is not ready' claude_ready '~/w ❯ /tmp/zgpt-worker.x'
+assert_fail 'shell prompt starting with ❯ is not ready' claude_ready $'~/w\n❯ /tmp/zgpt-worker.x\n[zgpt] worker=x'
+assert_fail 'claude bypass confirmation is not ready' claude_ready "$claude_bypass_dialog"
+assert_fail 'claude numbered dialog is not ready' claude_ready "$claude_rule"$'\n  Trust this folder?\n\n  ❯ 1. Yes\n    2. No\n'"$claude_rule"
+assert_ok 'claude bypass confirmation is a startup blocker' zgpt_cli_startup_blocker claude '' "$claude_bypass_dialog"
+assert_fail 'claude idle footer is not a startup blocker' zgpt_cli_startup_blocker claude '' '⏵⏵ bypass permissions on (shift+tab to cycle)'
+assert_fail 'startup blocker is claude-only' zgpt_cli_startup_blocker codex '' "$claude_bypass_dialog"
+
 printf '\n== Antigravity (agy) readiness ==\n'
 agy_ready() { zgpt_cli_visible_output_ready agy '' "$1" '? for shortcuts' ''; }
 assert_ok 'agy idle screen with ? for shortcuts footer is ready' agy_ready $'────────────────────\n> \n────────────────────\n  ? for shortcuts'

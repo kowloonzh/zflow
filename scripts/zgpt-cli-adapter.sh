@@ -164,6 +164,34 @@ zgpt_cli_agy_visible_output_ready() {
     return 0
 }
 
+# Claude Code's idle composer is a line starting with ❯ directly between two
+# rule lines. A bare ❯ anywhere on screen proves nothing: common shell prompts
+# end in ❯ (so it is visible before the CLI has even started, and text sent then
+# is garbled), and startup dialogs use ❯ as their selection cursor.
+zgpt_cli_claude_visible_output_ready() {
+    local screen="${1:-}" line prev2="" prev=""
+    local rule='^[[:space:]]*(─){10,}' composer='^[[:space:]]*❯'
+    while IFS= read -r line; do
+        if [[ "$line" =~ $rule && "$prev" =~ $composer && "$prev2" =~ $rule ]]; then
+            return 0
+        fi
+        prev2="$prev"
+        prev="$line"
+    done <<EOF_SCREEN
+$screen
+EOF_SCREEN
+    return 1
+}
+
+# Print why the CLI cannot become ready without a human decision, or return 1.
+# Only for dialogs that a worker must never answer on the user's behalf.
+zgpt_cli_startup_blocker() {
+    local cmd="${1:-}" override="${2:-}" screen="${3:-}"
+    [[ "$(zgpt_cli_family "$cmd" "$override")" == claude ]] || return 1
+    [[ "$screen" == *"Bypass Permissions mode"* && "$screen" == *"Yes, I accept"* ]] || return 1
+    printf '%s\n' 'Claude Code is waiting for the one-time Bypass Permissions confirmation; run `claude --dangerously-skip-permissions` in your own terminal, decide there, then relaunch'
+}
+
 # DeepSeek Harness TUI (dsh) draws its bordered ❯ composer immediately while
 # still booting the Host / creating the Session ("Starting session..."), and
 # uses ❯ for highlighted overlay items as well. Reject startup notices, active
@@ -212,6 +240,8 @@ zgpt_cli_visible_output_ready() {
             zgpt_cli_codex_visible_output_ready "$screen"
         elif [[ "$(zgpt_cli_family "$cmd" "$override")" == agy && "$ready_pattern" == "? for shortcuts" ]]; then
             zgpt_cli_agy_visible_output_ready "$screen"
+        elif [[ "$(zgpt_cli_family "$cmd" "$override")" == claude && "$ready_pattern" == "❯" ]]; then
+            zgpt_cli_claude_visible_output_ready "$screen"
         elif [[ "$(zgpt_cli_family "$cmd" "$override")" == dsh && "$ready_pattern" == "❯" ]]; then
             zgpt_cli_dsh_visible_output_ready "$screen"
         else

@@ -84,7 +84,8 @@ Options:
                             own default/inherited effort.
   --token <token>           Completion marker token. Default: derived from --name.
   --ready-pattern <str>     Prompt glyph that means "ready to inject". Default: auto — ❯ for
-                            Claude-family and Grok-family CLIs, › for codex-family, "? for
+                            Claude-family (its bordered input box, not any ❯
+                            on screen) and Grok-family CLIs, › for codex-family, "? for
                             shortcuts" for Antigravity (agy), and Herdr agent status idle/done
                             for DeepSeek Harness (dsh). Family "generic" CLIs (e.g.
                             opencode) have no reliable auto glyph and must set this explicitly or
@@ -125,8 +126,13 @@ Output (key=value lines):
                        Best-effort; omitted if the launcher could not produce one.
   placement_source=<source>
   target_tab_id=<id>
-  status=ok|artifact_ok|ready_timeout|marker_timeout|not_logged_in
+  status=ok|artifact_ok|ready_timeout|startup_blocked|marker_timeout|not_logged_in
   artifact=<path>    (only when --artifact was provided)
+
+startup_blocked:
+  The worker CLI stopped at a startup dialog only the user may answer (Claude
+  Code's one-time Bypass Permissions confirmation). The task was not sent; the
+  reason and what to do are printed to stderr.
 
 not_logged_in:
   The worker CLI answered with "Not logged in · Please run /login". This is
@@ -540,6 +546,13 @@ read_ready_screen() {
     printf '%s\n' "$screen"
 }
 
+exit_if_startup_blocked() {
+    local reason=""
+    reason="$(zgpt_cli_startup_blocker "$command_cmd" "$family_override" "${1:-}")" || return 0
+    printf 'zgpt-run-worker: %s cannot start: %s\n' "$name" "$reason" >&2
+    emit_and_exit startup_blocked
+}
+
 maybe_settle_ready() {
     local screen="${1:-}" now remaining_secs settle_secs
     zgpt_cli_visible_output_ready "$command_cmd" "$family_override" "$screen" "$ready_pattern" "$ready_regex" || return 1
@@ -604,6 +617,7 @@ else
         # Re-resolve only after a pane read fails. This keeps normal pane-id mode
         # cheap while allowing a herdr pane replacement to recover by identity.
         screen="$(read_ready_screen)"
+        exit_if_startup_blocked "$screen"
         if maybe_settle_ready "$screen"; then
             ready=true
             break
